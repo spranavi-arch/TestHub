@@ -50,3 +50,11 @@ def html_to_text(html: str) -> str:
     text = re.sub(r"<br\s*/?>|</p>|</li>|</h\d>", "\n", html or "")
     text = re.sub(r"<[^>]+>", "", text)
     return re.sub(r"\n{3,}", "\n\n", text).strip()
+
+
+def html_to_plain(html: str) -> str:
+    """Plain text with entities decoded, for files people open elsewhere (CSV export)."""
+    import html as html_lib
+
+    text = re.sub(r"<li[^>]*>", "- ", html or "")
+    return html_lib.unescape(html_to_text(text))

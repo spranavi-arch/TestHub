@@ -80,6 +80,10 @@ class TestCase(Base):
     # Identifiers, not content: not versioned. Unique per project (see migration 0003).
     external_id: Mapped[str | None] = mapped_column(String)
     automation_id: Mapped[str | None] = mapped_column(String)
+    # Not versioned: which field set's fields the form shows.
+    field_set_id: Mapped[uuid.UUID | None] = _fk("field_sets.id")
+    # Copy of the current version's custom values, for filtering the case list.
+    custom_values: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
     position: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     version_no: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     created_by: Mapped[uuid.UUID | None] = _fk("users.id")
@@ -106,5 +110,6 @@ class TestCaseVersion(Base):
     type_id: Mapped[uuid.UUID | None] = _fk("test_case_types.id")
     priority: Mapped[str] = mapped_column(String, nullable=False)
     estimate_minutes: Mapped[int | None] = mapped_column(Integer)
+    custom_values: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
     created_by: Mapped[uuid.UUID | None] = _fk("users.id")
     created_at: Mapped[datetime] = created_at_col()

@@ -13,8 +13,26 @@ import {
 import { useState } from "react";
 
 import { api, errorText } from "../../api/client";
-import { keys, useRunCase, useStatusMap } from "../../api/hooks";
-import type { ResultStatus, RunCaseDetail, RunResult } from "../../api/types";
+import {
+  keys,
+  useApplicableFields,
+  useCustomFields,
+  useRunCase,
+  useStatusMap,
+} from "../../api/hooks";
+import type {
+  CustomField,
+  CustomValues,
+  ResultStatus,
+  RunCaseDetail,
+  RunResult,
+} from "../../api/types";
+import {
+  compactValues,
+  CustomFieldsForm,
+  CustomFieldsView,
+  missingRequired,
+} from "../../components/CustomFields";
 import { RichTextEditor, RichTextView } from "../../components/RichText";
 import { Button } from "../../components/ui/Button";
 import { FormError } from "../../components/ui/Field";
@@ -38,7 +56,16 @@ interface Props {
 export function RunCasePanel({ runCaseId, projectId, onClose }: Props) {
   const { data: rc, isPending, error } = useRunCase(runCaseId);
   const { list: statuses, byId } = useStatusMap();
+  const { data: allFields = [] } = useCustomFields();
   const queryClient = useQueryClient();
+  const byPosition = (a: CustomField, b: CustomField) =>
+    a.position - b.position;
+  const caseFields = allFields
+    .filter((f) => f.entity === "case")
+    .sort(byPosition);
+  const resultFields = allFields
+    .filter((f) => f.entity === "result")
+    .sort(byPosition);
 
   function afterChange(detail: RunCaseDetail) {
     queryClient.setQueryData(keys.runCase(detail.id), detail);
@@ -132,6 +159,15 @@ export function RunCasePanel({ runCaseId, projectId, onClose }: Props) {
           <h3 className="mb-1.5 text-sm font-semibold">Steps</h3>
           <StepsTable steps={rc.steps} />
         </section>
+        {Object.keys(rc.case_custom_values ?? {}).length > 0 && (
+          <section>
+            <h3 className="mb-1.5 text-sm font-semibold">Additional fields</h3>
+            <CustomFieldsView
+              fields={caseFields}
+              values={rc.case_custom_values}
+            />
+          </section>
+        )}
 
         <section>
           <h3 className="mb-2 text-sm font-semibold">
@@ -148,6 +184,7 @@ export function RunCasePanel({ runCaseId, projectId, onClose }: Props) {
                   statuses={statuses}
                   byId={byId}
                   projectId={projectId}
+                  resultFields={resultFields}
                   onSaved={afterChange}
                 />
               ))}
@@ -291,6 +328,9 @@ function AddResult({
   const [time, setTime] = useState("");
   const [files, setFiles] = useState<File[]>([]);
   const [editorKey, setEditorKey] = useState(0);
+  const fields = useApplicableFields("result", projectId);
+  const [values, setValues] = useState<CustomValues>({});
+  const missing = missingRequired(fields, values);
 
   const add = useMutation({
     mutationFn: async () => {
@@ -300,6 +340,7 @@ function AddResult({
           status_id: statusId,
           comment,
           time_spent_min: time === "" ? null : Number(time),
+          custom_values: compactValues(values),
         },
       });
       if (files.length) {
@@ -321,6 +362,7 @@ function AddResult({
       setComment("");
       setTime("");
       setFiles([]);
+      setValues({});
       setEditorKey((k) => k + 1);
       onSaved(detail);
     },
@@ -345,6 +387,14 @@ function AddResult({
         compact
         allowImages={false}
       />
+      <CustomFieldsForm
+        key={`cf-${editorKey}`}
+        fields={fields}
+        values={values}
+        onChange={setValues}
+        projectId={projectId}
+        idPrefix={`result-cf-${rc.id}`}
+      />
       <div className="flex flex-wrap items-end gap-4">
         <label className="text-sm">
           <span className="mb-1 block font-medium">Time spent (minutes)</span>
@@ -363,7 +413,8 @@ function AddResult({
         </div>
         <Button
           loading={add.isPending}
-          disabled={!statusId}
+          disabled={!statusId || missing.length > 0}
+          title={missing.length ? `Fill in ${missing.join(", ")}` : undefined}
           onClick={() => add.mutate()}
         >
           Add result
@@ -378,14 +429,20 @@ function ResultItem({
   statuses,
   byId,
   projectId,
+  resultFields,
   onSaved,
 }: {
   result: RunResult;
   statuses: ResultStatus[];
   byId: Map<string, ResultStatus>;
   projectId: string;
+  resultFields: CustomField[];
   onSaved: (d: RunCaseDetail) => void;
 }) {
+  const applicable = useApplicableFields("result", projectId);
+  const [values, setValues] = useState<CustomValues>(
+    result.custom_values ?? {},
+  );
   const toast = useToast();
   const [editing, setEditing] = useState(false);
   const [statusId, setStatusId] = useState(result.status_id);
@@ -400,6 +457,10 @@ function ResultItem({
           status_id: statusId,
           comment,
           time_spent_min: time === "" ? null : Number(time),
+          ...(JSON.stringify(values) !==
+          JSON.stringify(result.custom_values ?? {})
+            ? { custom_values: compactValues(values) }
+            : {}),
         },
       }),
     onSuccess: (d) => {
@@ -474,6 +535,13 @@ function ResultItem({
             compact
             allowImages={false}
           />
+          <CustomFieldsForm
+            fields={applicable}
+            values={values}
+            onChange={setValues}
+            projectId={projectId}
+            idPrefix={`edit-result-cf-${result.id}`}
+          />
           <div className="flex items-center gap-2">
             <Input
               type="number"
@@ -504,6 +572,14 @@ function ResultItem({
         <>
           {result.comment && (
             <RichTextView html={result.comment} className="mt-2" />
+          )}
+          {Object.keys(result.custom_values ?? {}).length > 0 && (
+            <div className="mt-2">
+              <CustomFieldsView
+                fields={resultFields}
+                values={result.custom_values}
+              />
+            </div>
           )}
           {result.files.length > 0 && (
             <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1">

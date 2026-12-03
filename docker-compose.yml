@@ -81,6 +81,17 @@ services:
       timeout: 3s
       retries: 30
 
+  # Runs background jobs (large imports, emails) from the Postgres jobs table. Restarts when code changes.
+  worker:
+    build: ./api
+    environment: *api-env
+    command: watchfiles --filter python "python -m app.worker" app
+    volumes:
+      - ./api:/app
+    depends_on:
+      api: { condition: service_healthy }  # the api applies migrations first
+    restart: unless-stopped
+
   web:
     build: ./web
     environment:

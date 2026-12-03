@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.richtext import clean_html
 from app.models import Organization, Section, TestCase, TestCaseType, TestCaseVersion, User
 
-VERSIONED_FIELDS = ("title", "type_id", "priority", "estimate_minutes", "preconditions", "steps")
+VERSIONED_FIELDS = ("title", "type_id", "priority", "estimate_minutes", "preconditions", "steps", "custom_values")
 
 
 def case_key(project_key: str, number: int) -> str:
@@ -28,7 +28,9 @@ def clean_steps(steps: list[Any]) -> list[dict[str, str]]:
 
 
 async def check_type(db: AsyncSession, type_id: uuid.UUID | None) -> None:
-    if type_id is not None and not await db.scalar(select(TestCaseType.id).where(TestCaseType.id == type_id)):
+    if type_id is not None and not await db.scalar(
+        select(TestCaseType.id).where(TestCaseType.id == type_id, TestCaseType.is_active)
+    ):
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Unknown test case type")
 
 
@@ -60,8 +62,10 @@ def add_version(db: AsyncSession, case: TestCase, content: dict[str, Any], user:
         type_id=content.get("type_id"),
         priority=content["priority"],
         estimate_minutes=content.get("estimate_minutes"),
+        custom_values=content.get("custom_values") or {},
         created_by=user.id,
     )
+    case.custom_values = version.custom_values  # the list filters on the current values
     db.add(version)
     return version
 
@@ -70,6 +74,7 @@ def new_case(
     *, user: User, section: Section, number: int, position: int, content: dict[str, Any]
 ) -> tuple[TestCase, dict[str, Any]]:
     """Build a case and its version-1 content. Caller adds the case, flushes, then add_version()."""
+    field_set_id = content.get("field_set_id")
     content = {
         "title": content["title"],
         "type_id": content.get("type_id"),
@@ -77,6 +82,7 @@ def new_case(
         "estimate_minutes": content.get("estimate_minutes"),
         "preconditions": clean_html(content.get("preconditions")),
         "steps": clean_steps(content.get("steps") or []),
+        "custom_values": content.get("custom_values") or {},  # already validated by the caller
     }
     case = TestCase(
         id=uuid.uuid4(),
@@ -88,6 +94,8 @@ def new_case(
         type_id=content["type_id"],
         priority=content["priority"],
         estimate_minutes=content["estimate_minutes"],
+        field_set_id=field_set_id,
+        custom_values=content["custom_values"],
         position=position,
         version_no=1,
         created_by=user.id,

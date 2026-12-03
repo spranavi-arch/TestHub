@@ -28,7 +28,7 @@ The first build takes a few minutes. Database migrations run each time the API s
 | Health check | http://localhost:8000/health |
 | Mailpit inbox (invite emails) | http://localhost:8025 |
 
-The API and web containers mount the source folders and reload when files change.
+The API, worker and web containers mount the source folders and reload when files change. The **worker** runs background jobs (large CSV imports) from a `jobs` table in Postgres; it needs no extra service. Admins can follow jobs in **Admin › Jobs**.
 
 Stop with `docker compose down`. Add `-v` to also delete the database, uploaded files and `node_modules` volumes.
 
@@ -54,6 +54,8 @@ The tests run against a separate `testhub_test` database and Redis db 1, so they
 - **Soft delete.**
 - **Attachments:** a real upload to Azurite and download back.
 - **CSRF:** the Origin check.
+- **Custom fields:** validation for all 10 types, required fields, project scope, field sets, result fields, admin-managed case types.
+- **Import and export:** custom-field and ID columns, saved mappings, an export/import round trip, and large imports run by the worker (`run_pending_jobs()` runs jobs inside the test).
 
 Web type-check and production build:
 
@@ -102,11 +104,22 @@ Use two browser windows: your admin, and a private window for a Tester.
 9. **Lock** the run. The Tester can no longer add results, and the run leaves their My Work.
 10. The **Getting started** card now shows 4 of 6 done. In **Admin › Roles**, pick a role: ticking *Add & edit* or *Delete* also ticks *View* and locks it; **Reset** undoes unsaved changes.
 
+## Phase 2A: manual check (fields and data)
+
+1. **Admin › Custom fields**: add a required **Dropdown** "Component" with choices Web, API, Mobile, and a plain text field "Endpoint". On the **Results** tab, add a required text field "Build". Use the arrows to reorder.
+2. **Admin › Field sets**: add a set "API" containing Endpoint. **Admin › Case types**: add, rename and reorder a type; deleting a type that cases use asks where to move them.
+3. Edit a test case: **Additional fields** shows Component (Save stays disabled until it's filled). Pick the **API** field set and Endpoint appears. After saving, the detail pane shows the values and the field set.
+4. On Test Cases, filter by **Component: Web**, then **Export CSV**: the file has the filtered cases with a Component column.
+5. **Import CSV** with a Component column: it's matched automatically. A value that isn't a choice is reported by row and nothing is imported. **Save this mapping**, then pick it under **Use a saved mapping** for the next file.
+6. Import a file over 5,000 rows: it runs in the background with a progress bar, and **Admin › Jobs** lists it.
+7. In a run, **Add result** waits for Build; the result history shows it. Bulk results skip required result fields (the bar says which).
+
 ## Not built yet
 
 | Item | Comes in |
 |---|---|
-| Background worker and Service Bus emulator (emails are sent directly for now), recycle bin and restore, global search | Phase 2 |
+| Test plans, issues, requirements (2B); comments, notifications, recycle bin and restore, audit log (2C). Emails are still sent directly; they move to the worker in 2C | Phase 2 |
+| Global search | Later |
 | API tokens and `cli/` for automation results | Phase 3 |
 | SSO, Bicep files in `infra/` | Phase 4 / when an Azure account exists |
 

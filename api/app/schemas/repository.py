@@ -1,6 +1,6 @@
 import uuid
 from datetime import datetime
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import AfterValidator, BaseModel, BeforeValidator, Field, StringConstraints
 
@@ -93,6 +93,8 @@ class CaseFields(BaseModel):
     steps: list[Step] = Field(default_factory=list, max_length=200)
     external_id: ExternalId = None
     automation_id: ExternalId = None
+    field_set_id: uuid.UUID | None = None
+    custom_values: dict[str, Any] = Field(default_factory=dict)  # field id -> value
 
 
 class CaseCreate(CaseFields):
@@ -112,6 +114,8 @@ class CaseUpdate(BaseModel):
     section_id: uuid.UUID | None = None
     external_id: ExternalId = None
     automation_id: ExternalId = None
+    field_set_id: uuid.UUID | None = None  # send null to clear
+    custom_values: dict[str, Any] | None = None  # the full set of values; omit to keep them
 
 
 class CaseOut(BaseModel):
@@ -134,6 +138,8 @@ class CaseOut(BaseModel):
 class CaseDetail(CaseOut):
     external_id: str | None
     automation_id: str | None
+    field_set_id: uuid.UUID | None
+    custom_values: dict[str, Any]
     preconditions: str
     steps: list[Step]
     created_at: datetime
@@ -161,6 +167,7 @@ class VersionDetail(VersionSummary):
     type_name: str | None
     priority: Priority
     estimate_minutes: int | None
+    custom_values: dict[str, Any] = {}
 
 
 class CaseBulk(BaseModel):
@@ -179,12 +186,37 @@ class BulkResult(BaseModel):
 ImportField = Literal["suite", "section", "title", "preconditions", "steps", "expected", "priority", "type", "estimate"]
 
 
+class ImportField(BaseModel):
+    key: str  # "cf:<field id>"
+    name: str
+    type: str
+    required: bool
+
+
 class ImportPreview(BaseModel):
     headers: list[str]
     rows: list[list[str]]
     row_count: int
     delimiter: str
     mapping: dict[str, int]  # guessed: field -> column index
+    custom_fields: list[ImportField] = []  # custom fields that can be mapped
+    background: bool = False  # the file is large: the import will run as a background job
+
+
+class ImportMappingIn(BaseModel):
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
+    mapping: dict[str, Annotated[str, StringConstraints(max_length=500)]] = Field(max_length=200)  # field -> header
+
+
+class ImportMappingOut(BaseModel):
+    id: uuid.UUID
+    name: str
+    mapping: dict[str, str]
+    created_at: datetime
+
+
+class ImportQueued(BaseModel):
+    job_id: uuid.UUID
 
 
 class ImportError_(BaseModel):

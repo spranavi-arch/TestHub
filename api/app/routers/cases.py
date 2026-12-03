@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from app.core.activity import log_activity
+from app.core.custom_fields import applicable_fields, clean_values
 from app.core.cases import (
     VERSIONED_FIELDS,
     add_version,
@@ -24,7 +25,7 @@ from app.core.keys import next_number
 from app.core.permissions import Access, load_for, require_access
 from app.core.richtext import clean_html
 from app.core.tenancy import get_current_user, get_db
-from app.models import Result, RunCase, Section, TestCase, TestCaseType, TestCaseVersion, TestRun, TestSuite, User
+from app.models import CustomField, FieldSet, Result, RunCase, Section, TestCase, TestCaseType, TestCaseVersion, TestRun, TestSuite, User
 from app.routers.repository import load_section
 from app.schemas.repository import (
     BulkResult,
@@ -77,6 +78,52 @@ async def check_ids(db: AsyncSession, project_id: uuid.UUID, ids: dict, exclude:
             )
 
 
+async def check_field_set(db: AsyncSession, field_set_id: uuid.UUID | None) -> None:
+    if field_set_id is not None and not await db.scalar(
+        select(FieldSet.id).where(FieldSet.id == field_set_id, FieldSet.deleted_at.is_(None))
+    ):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Unknown field set")
+
+
+async def case_values(db: AsyncSession, project_id: uuid.UUID, field_set_id: uuid.UUID | None, values) -> dict:
+    """Validate a case's custom values against the fields that apply to it."""
+    await check_field_set(db, field_set_id)
+    fields = await applicable_fields(db, "case", project_id, field_set_id)
+    return await clean_values(db, fields, values, project_id)
+
+
+async def custom_filters(db: AsyncSession, filters: list[str]) -> list:
+    """`cf=<field id>:<value>` -> conditions. Multi-select matches cases that include the choice."""
+    conditions = []
+    for raw in filters:
+        field_id, _, value = raw.partition(":")
+        try:
+            fid = uuid.UUID(field_id)
+        except ValueError:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "cf must look like <field id>:<value>") from None
+        field = await db.scalar(select(CustomField).where(CustomField.id == fid, CustomField.entity == "case"))
+        if field is None:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Unknown custom field in filter")
+        key = str(fid)
+        if field.type == "multiselect":
+            conditions.append(TestCase.custom_values.contains({key: [value]}))
+        elif field.type == "checkbox":
+            if value.lower() in ("true", "yes", "1"):
+                conditions.append(TestCase.custom_values.contains({key: True}))
+            else:
+                conditions.append(~TestCase.custom_values.contains({key: True}))
+        elif field.type in ("text", "textarea", "url"):
+            conditions.append(TestCase.custom_values[key].astext.ilike(f"%{value}%"))
+        elif field.type == "integer":
+            try:
+                conditions.append(TestCase.custom_values.contains({key: int(value)}))
+            except ValueError:
+                raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"{field.name} filter must be a number") from None
+        else:  # dropdown, user, date, steps (steps: exact match is meaningless but harmless)
+            conditions.append(TestCase.custom_values.contains({key: value}))
+    return conditions
+
+
 def _list_query():
     return (
         select(TestCase, Section.suite_id, TestCaseType.name)
@@ -114,6 +161,8 @@ async def _detail(db: AsyncSession, case: TestCase, project_key: str) -> CaseDet
         **_out(case, suite_id, type_name, project_key).model_dump(),
         external_id=case.external_id,
         automation_id=case.automation_id,
+        field_set_id=case.field_set_id,
+        custom_values=version.custom_values or {},
         preconditions=version.preconditions,
         steps=[Step(**s) for s in version.steps],
         created_at=case.created_at,
@@ -139,10 +188,29 @@ async def list_cases(
     type_id: list[uuid.UUID] = Query(default=[]),
     priority: list[str] = Query(default=[]),
     q: str | None = Query(default=None, max_length=200),
+    cf: list[str] = Query(default=[], description="Custom field filters: <field id>:<value>"),
     offset: int = Query(0, ge=0),
     limit: int = Query(100, ge=1, le=500),
 ) -> CasePage:
-    query = _list_query().where(TestCase.project_id == access.project.id)
+    query = await case_list_query(db, access.project.id, suite_id, section_id, type_id, priority, q, cf)
+    total = await db.scalar(select(func.count()).select_from(query.subquery())) or 0
+    rows = (
+        await db.execute(
+            query.order_by(TestSuite.position, Section.position, TestCase.position, TestCase.number)
+            .offset(offset)
+            .limit(limit)
+        )
+    ).all()
+    items = [_out(c, s, t, access.project.key) for c, s, t in rows]
+    trends = await case_trends(db, [i.id for i in items])
+    for item in items:
+        item.trend = trends.get(item.id, [])
+    return CasePage(items=items, total=total)
+
+
+async def case_list_query(db, project_id, suite_id, section_id, type_id, priority, q, cf):
+    """The case list's filters; shared with the CSV export."""
+    query = _list_query().where(TestCase.project_id == project_id)
     if suite_id:
         query = query.where(Section.suite_id == suite_id)
     if section_id:
@@ -162,19 +230,9 @@ async def list_cases(
         if key_number.isdigit():
             conditions.append(TestCase.number == int(key_number))
         query = query.where(or_(*conditions))
-    total = await db.scalar(select(func.count()).select_from(query.subquery())) or 0
-    rows = (
-        await db.execute(
-            query.order_by(TestSuite.position, Section.position, TestCase.position, TestCase.number)
-            .offset(offset)
-            .limit(limit)
-        )
-    ).all()
-    items = [_out(c, s, t, access.project.key) for c, s, t in rows]
-    trends = await case_trends(db, [i.id for i in items])
-    for item in items:
-        item.trend = trends.get(item.id, [])
-    return CasePage(items=items, total=total)
+    for condition in await custom_filters(db, cf):
+        query = query.where(condition)
+    return query
 
 
 TREND_LENGTH = 5
@@ -221,6 +279,7 @@ async def create_case(
     ids = {f: getattr(body, f) for f in ID_FIELDS}
     await check_ids(db, access.project.id, ids)
     content = body.model_dump(exclude={"section_id", *ID_FIELDS})
+    content["custom_values"] = await case_values(db, access.project.id, body.field_set_id, body.custom_values)
     if content["estimate_minutes"] is None:
         content["estimate_minutes"] = await default_estimate(db, user.org_id)
     case, content = new_case(
@@ -285,6 +344,19 @@ async def update_case(
 
     current = await latest_version(db, case)
     content = {f: getattr(current, f) for f in VERSIONED_FIELDS}
+    set_changed = False
+    if "field_set_id" in data or data.get("custom_values") is not None:
+        field_set_id = data.pop("field_set_id", case.field_set_id)
+        set_changed = field_set_id != case.field_set_id
+        values = data.get("custom_values")
+        data["custom_values"] = await case_values(
+            db, case.project_id, field_set_id, content["custom_values"] if values is None else values
+        )
+        if set_changed:
+            case.field_set_id = field_set_id
+            case.updated_by, case.updated_at = user.id, datetime.now(UTC)
+    if data.get("custom_values") is None:  # null means "keep the current values"
+        data.pop("custom_values", None)
     if "title" in data and data["title"] is None:
         data.pop("title")
     if "priority" in data and data["priority"] is None:
@@ -305,9 +377,11 @@ async def update_case(
         case.updated_by = user.id
         case.updated_at = datetime.now(UTC)
         add_version(db, case, new_content, user)
-        await _log(db, user, access.project.id, "case.updated", case, {"version": case.version_no, "fields": changed + sorted(ids)})
-    elif ids:
-        await _log(db, user, access.project.id, "case.updated", case, {"version": case.version_no, "fields": sorted(ids)})
+        extra = sorted(ids) + (["field_set"] if set_changed else [])
+        await _log(db, user, access.project.id, "case.updated", case, {"version": case.version_no, "fields": changed + extra})
+    elif ids or set_changed:
+        extra = sorted(ids) + (["field_set"] if set_changed else [])
+        await _log(db, user, access.project.id, "case.updated", case, {"version": case.version_no, "fields": extra})
     await db.flush()
     await db.refresh(case)
     return await _detail(db, case, access.project.key)
@@ -364,6 +438,7 @@ def version_detail(v: TestCaseVersion, author: str | None, type_name: str | None
         id=v.id, version_no=v.version_no, title=v.title, created_at=v.created_at, created_by_name=author,
         preconditions=v.preconditions, steps=[Step(**s) for s in v.steps], type_id=v.type_id,
         type_name=type_name, priority=v.priority, estimate_minutes=v.estimate_minutes,
+        custom_values=v.custom_values or {},
     )
 
 

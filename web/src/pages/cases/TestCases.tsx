@@ -18,6 +18,7 @@ import { CSS } from "@dnd-kit/utilities";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import clsx from "clsx";
 import {
+  FileDown,
   FileUp,
   FolderInput,
   GripVertical,
@@ -31,10 +32,12 @@ import { useParams, useSearchParams } from "react-router";
 
 import { api, errorText } from "../../api/client";
 import {
+  caseQueryString,
   keys,
   useCase,
   useCases,
   useCaseTypes,
+  useCustomFields,
   useMe,
   useStatusMap,
   useSuites,
@@ -67,6 +70,18 @@ export function TestCases() {
   const [search, setSearch] = useState(params.get("q") ?? "");
   const [priority, setPriority] = useState<Priority | "">("");
   const [typeId, setTypeId] = useState("");
+  const [fieldFilter, setFieldFilter] = useState("");
+  const { data: everyField = [] } = useCustomFields();
+  // Fields people filter by: ones with a fixed set of values, in any field set.
+  const filterFields = everyField
+    .filter(
+      (f) =>
+        f.entity === "case" &&
+        f.is_active &&
+        (f.project_ids === null || f.project_ids.includes(projectId)) &&
+        ["dropdown", "multiselect", "checkbox"].includes(f.type),
+    )
+    .sort((a, b) => a.position - b.position);
   const [checked, setChecked] = useState<Set<string>>(new Set());
   const [editor, setEditor] = useState<
     | { kind: "create"; suiteId?: string; sectionId?: string }
@@ -98,6 +113,7 @@ export function TestCases() {
     q: params.get("q") ?? undefined,
     priority: priority ? [priority] : undefined,
     type_id: typeId ? [typeId] : undefined,
+    cf: fieldFilter ? [fieldFilter] : undefined,
   };
   const casesQuery = useCases(projectId, query);
   const editingCase = useCase(editor?.kind === "edit" ? editor.caseId : null);
@@ -130,7 +146,7 @@ export function TestCases() {
 
   const project = me.projects.find((p) => p.id === projectId);
   const items = casesQuery.data?.items ?? [];
-  const filtered = !!(query.q || priority || typeId);
+  const filtered = !!(query.q || priority || typeId || fieldFilter);
   const reorderable = canEdit && !!scope.sectionId && !filtered;
   const scopeSuite = scope.sectionId
     ? suites.find((s) => s.sections.some((x) => x.id === scope.sectionId))
@@ -168,6 +184,13 @@ export function TestCases() {
             </p>
             <h1 className="truncate text-lg font-semibold">{scopeLabel}</h1>
           </div>
+          <a
+            href={`/api/v1/projects/${projectId}/cases/export.csv${caseQueryString(query)}`}
+            download
+            className="inline-flex h-10 items-center gap-2 rounded-md border border-border bg-surface px-4 text-sm text-fg hover:bg-surface-2"
+          >
+            <FileDown className="size-4" /> Export CSV
+          </a>
           {canEdit && (
             <>
               <Button variant="secondary" onClick={() => setImporting(true)}>
@@ -228,6 +251,34 @@ export function TestCases() {
               ))}
             </Select>
           </div>
+          {filterFields.length > 0 && (
+            <div className="w-52">
+              <Select
+                aria-label="Filter by custom field"
+                className="h-9"
+                value={fieldFilter}
+                onChange={(e) => setFieldFilter(e.target.value)}
+              >
+                <option value="">Any field value</option>
+                {filterFields.map((f) => (
+                  <optgroup key={f.id} label={f.name}>
+                    {f.type === "checkbox" ? (
+                      <>
+                        <option value={`${f.id}:true`}>{f.name}: Yes</option>
+                        <option value={`${f.id}:false`}>{f.name}: No</option>
+                      </>
+                    ) : (
+                      (f.options.choices ?? []).map((c) => (
+                        <option key={c.id} value={`${f.id}:${c.id}`}>
+                          {f.name}: {c.label}
+                        </option>
+                      ))
+                    )}
+                  </optgroup>
+                ))}
+              </Select>
+            </div>
+          )}
           <span className="ml-auto text-xs text-muted">
             {casesQuery.isFetching ? (
               <Spinner className="size-3.5" />

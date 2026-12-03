@@ -4,7 +4,16 @@ import { Clock, Pencil, Trash2, X } from "lucide-react";
 import { useState } from "react";
 
 import { api, errorText } from "../../api/client";
-import { keys, useCase, useVersion, useVersions } from "../../api/hooks";
+import {
+  fieldsFor,
+  keys,
+  useCase,
+  useCustomFields,
+  useFieldSets,
+  useVersion,
+  useVersions,
+} from "../../api/hooks";
+import { CustomFieldsView } from "../../components/CustomFields";
 import type { Step, Suite } from "../../api/types";
 import { RichTextView } from "../../components/RichText";
 import { Button } from "../../components/ui/Button";
@@ -194,6 +203,11 @@ export function CaseDetailPane({
               </div>
               <StepsTable steps={testCase.steps} />
             </section>
+            <CaseFieldValues
+              projectId={projectId}
+              fieldSetId={testCase.field_set_id}
+              values={testCase.custom_values}
+            />
             {(testCase.external_id || testCase.automation_id) && (
               <dl className="grid grid-cols-2 gap-3">
                 <Meta label="External ID">{testCase.external_id ?? "—"}</Meta>
@@ -339,8 +353,54 @@ function VersionModal({
             <h4 className="mb-1.5 text-sm font-semibold">Steps</h4>
             <StepsTable steps={v.steps} />
           </section>
+          <VersionFieldValues values={v.custom_values} />
         </div>
       )}
     </Modal>
+  );
+}
+
+/** The case's custom fields (those that apply to it), with empty ones shown as "Not set". */
+function CaseFieldValues({
+  projectId,
+  fieldSetId,
+  values,
+}: {
+  projectId: string;
+  fieldSetId: string | null;
+  values: Record<string, unknown>;
+}) {
+  const { data: all = [] } = useCustomFields();
+  const { data: sets = [] } = useFieldSets();
+  const fields = fieldsFor(all, "case", projectId, fieldSetId);
+  const setName = sets.find((s) => s.id === fieldSetId)?.name;
+  if (!fields.length && !setName) return null;
+  return (
+    <section>
+      <h3 className="mb-1.5 text-sm font-semibold">
+        Additional fields
+        {setName && (
+          <span className="ml-2 font-normal text-muted">
+            Field set: {setName}
+          </span>
+        )}
+      </h3>
+      <CustomFieldsView fields={fields} values={values} showEmpty />
+    </section>
+  );
+}
+
+/** Values stored in an old version, for any field that still exists. */
+function VersionFieldValues({ values }: { values: Record<string, unknown> }) {
+  const { data: all = [] } = useCustomFields();
+  const fields = all
+    .filter((f) => f.entity === "case")
+    .sort((a, b) => a.position - b.position);
+  if (!Object.keys(values ?? {}).length) return null;
+  return (
+    <section>
+      <h4 className="mb-1.5 text-sm font-semibold">Additional fields</h4>
+      <CustomFieldsView fields={fields} values={values} />
+    </section>
   );
 }

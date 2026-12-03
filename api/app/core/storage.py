@@ -82,3 +82,27 @@ def download_url(blob_path: str, filename: str, mime: str) -> str:
         content_type=mime,
     )
     return _public_url(blob_path, sas)
+
+
+# ------------------------------------------------------------------ server-side reads and writes
+# For files the API or worker handles itself (e.g. a large CSV waiting for an import job).
+def _blob(blob_path: str):
+    return _client().get_blob_client(settings.storage_container, blob_path)
+
+
+async def put_bytes(blob_path: str, data: bytes) -> None:
+    await asyncio.to_thread(lambda: _blob(blob_path).upload_blob(data, overwrite=True))
+
+
+async def get_bytes(blob_path: str) -> bytes:
+    return await asyncio.to_thread(lambda: _blob(blob_path).download_blob().readall())
+
+
+async def delete_blob(blob_path: str) -> None:
+    def _delete() -> None:
+        try:
+            _blob(blob_path).delete_blob()
+        except Exception:  # already gone is fine
+            log.info("Blob %s was already deleted", blob_path)
+
+    await asyncio.to_thread(_delete)

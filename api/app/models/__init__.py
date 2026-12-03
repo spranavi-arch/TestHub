@@ -1,5 +1,6 @@
 from app.models.base import Base
 from app.models.execution import Result, ResultStatus, RunCase, TestRun
+from app.models.fields import CustomField, FieldSet, FieldSetField, ImportMapping, Job
 from app.models.org import Invitation, Organization, Role, User
 from app.models.platform import ActivityLog, Attachment, KeyCounter
 from app.models.project import Project, ProjectMember
@@ -10,6 +11,11 @@ __all__ = [
     "ActivityLog",
     "Attachment",
     "Base",
+    "CustomField",
+    "FieldSet",
+    "FieldSetField",
+    "ImportMapping",
+    "Job",
     "Invitation",
     "KeyCounter",
     "Organization",

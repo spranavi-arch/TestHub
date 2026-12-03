@@ -76,3 +76,23 @@ async def test_database_enforces_isolation_for_app_role(two_orgs):
             assert (await conn.execute(text("SELECT count(*) FROM projects"))).scalar_one() == 1
     finally:
         await engine.dispose()
+
+
+async def test_every_tenant_table_has_row_level_security(owner_engine):
+    """Any table with an org_id column (including ones added later) must be tenant-isolated."""
+    async with owner_engine.connect() as conn:
+        rows = (
+            await conn.execute(
+                text(
+                    "SELECT c.relname, c.relrowsecurity, "
+                    "  EXISTS (SELECT 1 FROM pg_policies p WHERE p.tablename = c.relname AND p.policyname = 'tenant_isolation') "
+                    "FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
+                    "WHERE n.nspname = 'public' AND c.relkind = 'r' "
+                    "  AND EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = c.oid AND a.attname = 'org_id' AND NOT a.attisdropped)"
+                )
+            )
+        ).all()
+    tables = {name: (rls, policy) for name, rls, policy in rows}
+    assert {"jobs", "custom_fields", "field_sets", "field_set_fields", "import_mappings"} <= set(tables)
+    unprotected = sorted(name for name, (rls, policy) in tables.items() if not (rls and policy))
+    assert unprotected == []

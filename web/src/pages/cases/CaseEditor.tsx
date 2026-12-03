@@ -17,8 +17,24 @@ import {
 } from "react";
 
 import { api, ApiError, errorText } from "../../api/client";
-import { keys, useCaseTypes } from "../../api/hooks";
-import type { CaseDetail, Priority, Section, Suite } from "../../api/types";
+import {
+  keys,
+  useApplicableFields,
+  useCaseTypes,
+  useFieldSets,
+} from "../../api/hooks";
+import type {
+  CaseDetail,
+  CustomValues,
+  Priority,
+  Section,
+  Suite,
+} from "../../api/types";
+import {
+  compactValues,
+  CustomFieldsForm,
+  missingRequired,
+} from "../../components/CustomFields";
 import { RichTextEditor } from "../../components/RichText";
 import { Button } from "../../components/ui/Button";
 import { Drawer } from "../../components/ui/Drawer";
@@ -56,6 +72,8 @@ interface FormState {
   preconditions: string;
   external_id: string;
   automation_id: string;
+  field_set_id: string;
+  custom_values: CustomValues;
 }
 
 let stepKey = 0;
@@ -115,6 +133,8 @@ export function CaseEditor({
       preconditions: existing?.preconditions ?? "",
       external_id: existing?.external_id ?? "",
       automation_id: existing?.automation_id ?? "",
+      field_set_id: existing?.field_set_id ?? "",
+      custom_values: existing?.custom_values ?? {},
     };
   });
   const [form, setForm] = useState<FormState>(baseline);
@@ -142,6 +162,13 @@ export function CaseEditor({
 
   const set = <K extends keyof FormState>(field: K, value: FormState[K]) =>
     setForm((f) => ({ ...f, [field]: value }));
+  const { data: fieldSets = [] } = useFieldSets();
+  const customFields = useApplicableFields(
+    "case",
+    projectId,
+    form.field_set_id || null,
+  );
+  const missing = missingRequired(customFields, form.custom_values);
   const sectionsOfSuite: Section[] =
     suites.find((s) => s.id === form.suite_id)?.sections ?? [];
 
@@ -165,6 +192,7 @@ export function CaseEditor({
         })),
         external_id: form.external_id,
         automation_id: form.automation_id,
+        ...customBody(),
       };
       const saved = existing
         ? await api<CaseDetail>(`/cases/${existing.id}`, {
@@ -207,6 +235,7 @@ export function CaseEditor({
           preconditions: "",
           external_id: "",
           automation_id: "",
+          custom_values: {},
         };
         setBaseline(next);
         setForm(next);
@@ -224,6 +253,23 @@ export function CaseEditor({
     save.error instanceof ApiError &&
     save.error.status === 409 &&
     /changed by someone else/.test(errorText(save.error));
+
+  /** Only the values of fields that apply, and (when editing) only if something changed, so an
+   * unrelated edit isn't blocked by a field made required later. */
+  function customBody() {
+    const applicable = new Set(customFields.map((f) => f.id));
+    const values = compactValues(
+      Object.fromEntries(
+        Object.entries(form.custom_values).filter(([id]) => applicable.has(id)),
+      ),
+    );
+    const setChanged = form.field_set_id !== baseline.field_set_id;
+    const valuesChanged =
+      JSON.stringify(form.custom_values) !==
+      JSON.stringify(baseline.custom_values);
+    if (existing && !setChanged && !valuesChanged) return {};
+    return { field_set_id: form.field_set_id || null, custom_values: values };
+  }
 
   function close() {
     if (dirty && !window.confirm("Discard your unsaved changes?")) return;
@@ -256,7 +302,13 @@ export function CaseEditor({
     });
   }
 
-  const canSave = !!form.title.trim() && !!form.section_id;
+  // Required custom fields only block a save that sends custom values (see customBody).
+  const blockedBy =
+    missing.length && (!existing || "custom_values" in customBody())
+      ? missing
+      : [];
+  const canSave =
+    !!form.title.trim() && !!form.section_id && blockedBy.length === 0;
 
   return (
     <Drawer
@@ -271,6 +323,11 @@ export function CaseEditor({
       }
       footer={
         <>
+          {blockedBy.length > 0 && (
+            <span className="mr-auto text-xs text-muted">
+              Fill in {blockedBy.join(", ")} to save.
+            </span>
+          )}
           <Button variant="secondary" onClick={close}>
             Cancel
           </Button>
@@ -503,6 +560,47 @@ export function CaseEditor({
             <Plus className="size-4" /> Add step
           </Button>
         </div>
+
+        {(customFields.length > 0 || fieldSets.length > 0) && (
+          <section aria-labelledby="case-additional" className="space-y-4">
+            <div className="flex flex-wrap items-end justify-between gap-3 border-b border-border pb-2">
+              <h3 id="case-additional" className="text-sm font-semibold">
+                Additional fields
+              </h3>
+              {fieldSets.length > 0 && (
+                <label className="flex items-center gap-2 text-sm">
+                  <span className="text-muted">Field set</span>
+                  <Select
+                    aria-label="Field set"
+                    className="w-48"
+                    value={form.field_set_id}
+                    onChange={(e) => set("field_set_id", e.target.value)}
+                  >
+                    <option value="">None</option>
+                    {fieldSets.map((fs) => (
+                      <option key={fs.id} value={fs.id}>
+                        {fs.name}
+                      </option>
+                    ))}
+                  </Select>
+                </label>
+              )}
+            </div>
+            {customFields.length ? (
+              <CustomFieldsForm
+                fields={customFields}
+                values={form.custom_values}
+                projectId={projectId}
+                idPrefix="case-cf"
+                onChange={(values) => set("custom_values", values)}
+              />
+            ) : (
+              <p className="text-sm text-muted">
+                No additional fields for this case.
+              </p>
+            )}
+          </section>
+        )}
 
         <Collapsible
           title="Advanced"

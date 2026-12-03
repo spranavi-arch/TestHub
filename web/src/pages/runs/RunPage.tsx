@@ -16,6 +16,7 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { api, errorText } from "../../api/client";
 import {
   keys,
+  useApplicableFields,
   useAssignees,
   useMe,
   useRun,
@@ -539,6 +540,9 @@ function BulkBar({
 }) {
   const { list: statuses } = useStatusMap();
   const { data: people = [] } = useAssignees(projectId);
+  const requiredResultFields = useApplicableFields("result", projectId).filter(
+    (f) => f.required,
+  );
   const toast = useToast();
   const queryClient = useQueryClient();
   const [assignee, setAssignee] = useState("");
@@ -635,6 +639,11 @@ function BulkBar({
         >
           Record
         </Button>
+        {requiredResultFields.length > 0 && (
+          <span className="text-xs text-muted">
+            Skips {requiredResultFields.map((f) => f.name).join(", ")}
+          </span>
+        )}
       </span>
       <button
         type="button"

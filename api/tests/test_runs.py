@@ -1,6 +1,9 @@
 """Test runs, results, statuses and settings. One test per tricky rule (PLAN §4) in this slice."""
 
+from datetime import UTC, datetime, timedelta
+
 import pytest
+from sqlalchemy import text
 
 from tests.helpers import API, add_user, create_project, role_ids, signup
 from tests.test_repository import make_case, make_section, make_suite
@@ -75,7 +78,7 @@ async def test_default_estimate_setting_applies_to_new_cases(client, proj):
 
 # ------------------------------------------------------------------ runs
 async def test_run_with_all_cases_and_summary(client, proj):
-    run = await make_run(client, proj["pid"], deadline="2026-12-31")
+    run = await make_run(client, proj["pid"], deadline=str(datetime.now(UTC).date() + timedelta(days=30)))
     assert run["key"] == "MM-R1"
     assert run["total"] == 3 and run["completed"] == 0 and run["percent_complete"] == 0
     items = await run_cases(client, run["id"])
@@ -84,6 +87,24 @@ async def test_run_with_all_cases_and_summary(client, proj):
     assert {i["status_id"] for i in items} == {s["untested"]["id"]}
     listed = (await client.get(f"{API}/projects/{proj['pid']}/runs")).json()
     assert [r["key"] for r in listed] == ["MM-R1"]
+
+
+async def test_deadline_cannot_be_in_the_past(client, proj, owner_engine):
+    today = datetime.now(UTC).date()  # test users are in UTC
+    url = f"{API}/projects/{proj['pid']}/runs"
+    r = await client.post(url, json={"name": "Late", "deadline": str(today - timedelta(days=1))})
+    assert r.status_code == 422 and "past" in r.json()["detail"]
+    run = await make_run(client, proj["pid"], deadline=str(today))  # today is fine
+    # An overdue run keeps its deadline when edited, but can't be moved to another past date.
+    async with owner_engine.begin() as conn:
+        await conn.execute(
+            text("UPDATE test_runs SET deadline = :d WHERE id = :id"), {"d": today - timedelta(days=5), "id": run["id"]}
+        )
+    keep = await client.patch(f"{API}/runs/{run['id']}", json={"name": "Renamed", "deadline": str(today - timedelta(days=5))})
+    assert keep.status_code == 200, keep.text
+    moved = await client.patch(f"{API}/runs/{run['id']}", json={"deadline": str(today - timedelta(days=2))})
+    assert moved.status_code == 422
+    assert (await client.patch(f"{API}/runs/{run['id']}", json={"deadline": None})).status_code == 200
 
 
 async def test_filter_and_manual_selection_with_preview(client, proj):

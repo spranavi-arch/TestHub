@@ -1,6 +1,6 @@
 import uuid
 from datetime import date, datetime
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import AfterValidator, BaseModel, Field, StringConstraints, model_validator
 
@@ -147,12 +147,14 @@ class ResultIn(BaseModel):
     status_id: uuid.UUID
     comment: Comment = ""
     time_spent_min: Minutes | None = None
+    custom_values: dict[str, Any] = Field(default_factory=dict)  # result field id -> value
 
 
 class ResultEdit(BaseModel):
     status_id: uuid.UUID | None = None
     comment: Comment | None = None
     time_spent_min: Minutes | None = None
+    custom_values: dict[str, Any] | None = None  # the full set; omit to keep
 
 
 class BulkResultIn(ResultIn):
@@ -170,6 +172,7 @@ class ResultOut(BaseModel):
     created_at: datetime
     updated_at: datetime
     can_edit: bool
+    custom_values: dict[str, Any] = {}
     files: list[AttachmentOut] = []
 
 
@@ -180,6 +183,7 @@ class RunCaseDetail(RunCaseOut):
     run_locked: bool
     preconditions: str
     steps: list[Step]
+    case_custom_values: dict[str, Any] = {}  # the case's values in the version this run uses
     results: list[ResultOut]
 
 

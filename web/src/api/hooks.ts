@@ -1,4 +1,5 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useMemo } from "react";
 
 import { api } from "./client";
 import type {
@@ -17,6 +18,12 @@ import type {
   CaseDetail,
   CasePage,
   CaseType,
+  CaseTypeAdmin,
+  CustomField,
+  FieldEntity,
+  FieldSet,
+  ImportMapping,
+  Job,
   DirectoryUser,
   Invite,
   Me,
@@ -63,6 +70,13 @@ export const keys = {
   runDashboard: (id: string) => ["runs", id, "dashboard"] as const,
   myWork: ["me", "work"] as const,
   onboarding: ["org", "onboarding"] as const,
+  customFields: ["custom-fields"] as const,
+  fieldSets: ["field-sets"] as const,
+  adminCaseTypes: ["admin", "case-types"] as const,
+  adminJobs: ["admin", "jobs"] as const,
+  job: (id: string) => ["jobs", id] as const,
+  importMappings: (projectId: string) =>
+    ["projects", projectId, "import-mappings"] as const,
 };
 
 export const useMe = () =>
@@ -137,6 +151,7 @@ export interface CaseQuery {
   q?: string;
   priority?: string[];
   type_id?: string[];
+  cf?: string[]; // custom field filters: "<field id>:<value>"
   offset?: number;
 }
 
@@ -295,5 +310,90 @@ export const useOnboarding = (enabled = true) =>
   useQuery({
     queryKey: keys.onboarding,
     queryFn: () => api<Onboarding>("/org/onboarding"),
+    enabled,
+  });
+
+// ------------------------------------------------------------------ custom fields (Phase 2A)
+/** Every live field (admins also get inactive ones). Filter per form with fieldsFor(). */
+export const useCustomFields = (includeInactive = false) =>
+  useQuery({
+    queryKey: [...keys.customFields, { includeInactive }],
+    queryFn: () =>
+      api<CustomField[]>(
+        `/custom-fields${includeInactive ? "?include_inactive=true" : ""}`,
+      ),
+    staleTime: 60_000,
+  });
+
+/** Fields that apply to a form: active, in scope for the project and (for cases) in no field
+ * set or in the chosen one. Mirrors app/core/custom_fields.py:applicable_fields. */
+export function fieldsFor(
+  all: CustomField[],
+  entity: FieldEntity,
+  projectId: string,
+  fieldSetId?: string | null,
+): CustomField[] {
+  return all
+    .filter(
+      (f) =>
+        f.entity === entity &&
+        f.is_active &&
+        (f.project_ids === null || f.project_ids.includes(projectId)) &&
+        (entity !== "case" ||
+          f.field_set_ids.length === 0 ||
+          (!!fieldSetId && f.field_set_ids.includes(fieldSetId))),
+    )
+    .sort((a, b) => a.position - b.position);
+}
+
+export function useApplicableFields(
+  entity: FieldEntity,
+  projectId: string,
+  fieldSetId?: string | null,
+) {
+  const { data } = useCustomFields();
+  return useMemo(
+    () => fieldsFor(data ?? [], entity, projectId, fieldSetId),
+    [data, entity, projectId, fieldSetId],
+  );
+}
+
+export const useFieldSets = () =>
+  useQuery({
+    queryKey: keys.fieldSets,
+    queryFn: () => api<FieldSet[]>("/field-sets"),
+    staleTime: 60_000,
+  });
+
+export const useAdminCaseTypes = () =>
+  useQuery({
+    queryKey: keys.adminCaseTypes,
+    queryFn: () => api<CaseTypeAdmin[]>("/admin/case-types"),
+  });
+
+export const useAdminJobs = () =>
+  useQuery({
+    queryKey: keys.adminJobs,
+    queryFn: () => api<Job[]>("/admin/jobs"),
+    refetchInterval: 5000,
+  });
+
+/** Polls a background job every second until it finishes. */
+export const useJob = (id: string | null) =>
+  useQuery({
+    queryKey: keys.job(id ?? ""),
+    queryFn: () => api<Job>(`/jobs/${id}`),
+    enabled: !!id,
+    refetchInterval: (query) => {
+      const status = query.state.data?.status;
+      return status === "done" || status === "failed" ? false : 1000;
+    },
+  });
+
+export const useImportMappings = (projectId: string, enabled = true) =>
+  useQuery({
+    queryKey: keys.importMappings(projectId),
+    queryFn: () =>
+      api<ImportMapping[]>(`/projects/${projectId}/import-mappings`),
     enabled,
   });

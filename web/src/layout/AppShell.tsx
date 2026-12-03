@@ -4,6 +4,10 @@ import {
   Briefcase,
   ChevronsUpDown,
   CircleDot,
+  Cog,
+  Layers,
+  ListPlus,
+  Tags,
   ClipboardList,
   FolderKanban,
   LayoutDashboard,
@@ -264,8 +268,20 @@ export function AppShell() {
               <SideLink to="/admin/statuses" icon={CircleDot}>
                 Statuses
               </SideLink>
+              <SideLink to="/admin/custom-fields" icon={ListPlus}>
+                Custom fields
+              </SideLink>
+              <SideLink to="/admin/field-sets" icon={Layers}>
+                Field sets
+              </SideLink>
+              <SideLink to="/admin/case-types" icon={Tags}>
+                Case types
+              </SideLink>
               <SideLink to="/admin/settings" icon={Settings}>
                 Settings
+              </SideLink>
+              <SideLink to="/admin/jobs" icon={Cog}>
+                Jobs
               </SideLink>
             </div>
           </>

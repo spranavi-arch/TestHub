@@ -129,7 +129,10 @@ async def test_file_limits(client, project):
     assert r.status_code == 422 and "empty" in r.json()["detail"]
     too_many = "Title\n" + "".join(f"Case {i}\n" for i in range(5001))
     r = await client.post(f"{API}/projects/{pid}/cases/import/preview", files=files(too_many))
-    assert r.status_code == 422 and "5000" in r.json()["detail"]
+    assert r.status_code == 200 and r.json()["background"] is True  # large files run in the worker
+    way_too_many = "Title\n" + "".join(f"C{i}\n" for i in range(50_001))
+    r = await client.post(f"{API}/projects/{pid}/cases/import/preview", files=files(way_too_many))
+    assert r.status_code == 422 and "50,000" in r.json()["detail"]
     r = await client.post(f"{API}/projects/{pid}/cases/import", files=files("Title\nx\n"), data={"mapping": "not json"})
     assert r.status_code == 422
 

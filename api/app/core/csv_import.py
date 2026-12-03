@@ -11,9 +11,15 @@ import io
 import re
 from dataclasses import dataclass, field
 
-MAX_BYTES = 5 * 1024 * 1024
+MAX_BYTES = 5 * 1024 * 1024  # above either limit the import runs as a background job
 MAX_ROWS = 5000
-FIELDS = ("suite", "section", "title", "preconditions", "steps", "expected", "priority", "type", "estimate")
+JOB_MAX_BYTES = 25 * 1024 * 1024
+JOB_MAX_ROWS = 50_000
+FIELDS = (
+    "suite", "section", "title", "preconditions", "steps", "expected", "priority", "type", "estimate",
+    "external_id", "automation_id",
+)
+CUSTOM_PREFIX = "cf:"  # mapping key for a custom field: "cf:<field id>"
 DEFAULT_SUITE = "Imported"
 DEFAULT_SECTION = "General"
 
@@ -28,6 +34,8 @@ _HEADER_HINTS: dict[str, tuple[str, ...]] = {
     "priority": ("priority", "severity", "importance"),
     "type": ("type", "testtype", "casetype", "category"),
     "estimate": ("estimate", "estimated", "estimatedtime", "time", "duration", "effort", "minutes"),
+    "external_id": ("externalid", "extid", "referenceid"),
+    "automation_id": ("automationid", "autoid", "automationkey", "automatedtestid"),
 }
 
 _PRIORITY_WORDS = {
@@ -55,6 +63,9 @@ class ParsedCase:
     type_name: str | None = None
     estimate: int | None = None
     steps: list[dict[str, str]] = field(default_factory=list)
+    external_id: str | None = None
+    automation_id: str | None = None
+    custom: dict[str, str] = field(default_factory=dict)  # field id -> raw cell text
 
 
 @dataclass
@@ -65,9 +76,9 @@ class ParsedFile:
     row_numbers: list[int] = field(default_factory=list)  # spreadsheet row of each entry in rows
 
 
-def read_csv(data: bytes) -> ParsedFile:
-    if len(data) > MAX_BYTES:
-        raise ImportFileError("The file is larger than 5 MB")
+def read_csv(data: bytes, max_bytes: int = JOB_MAX_BYTES, max_rows: int = JOB_MAX_ROWS) -> ParsedFile:
+    if len(data) > max_bytes:
+        raise ImportFileError(f"The file is larger than {max_bytes // (1024 * 1024)} MB")
     for encoding in ("utf-8-sig", "cp1252"):
         try:
             text = data.decode(encoding)
@@ -85,17 +96,29 @@ def read_csv(data: bytes) -> ParsedFile:
     headers = all_rows[0]
     numbered = [(i + 1, r) for i, r in enumerate(all_rows) if i > 0 and any(r)]
     rows = [r for _, r in numbered]
-    if len(rows) > MAX_ROWS:
-        raise ImportFileError(f"The file has {len(rows)} rows; the limit is {MAX_ROWS}")
+    if len(rows) > max_rows:
+        raise ImportFileError(f"The file has {len(rows)} rows; the limit is {max_rows:,}")
     if not rows:
         raise ImportFileError("The file has a header row but no data")
     return ParsedFile(headers=headers, rows=rows, delimiter=delimiter, row_numbers=[n for n, _ in numbered])
 
 
-def guess_mapping(headers: list[str]) -> dict[str, int]:
+def _norm(header: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", header.lower())
+
+
+def guess_mapping(headers: list[str], custom_names: dict[str, str] | None = None) -> dict[str, int]:
+    """Guess field -> column index. `custom_names` maps "cf:<id>" -> field name; those match by exact name."""
     normalized = [re.sub(r"[^a-z]", "", h.lower()) for h in headers]
     mapping: dict[str, int] = {}
     used: set[int] = set()
+    exact = [_norm(h) for h in headers]
+    for key, name in (custom_names or {}).items():
+        for i, h in enumerate(exact):
+            if i not in used and h and h == _norm(name):
+                mapping[key] = i
+                used.add(i)
+                break
     # Exact hint matches first, then "header contains hint", so "Expected Result" doesn't become "title".
     for exact in (True, False):
         for f in FIELDS:
@@ -167,11 +190,14 @@ def parse_estimate(value: str) -> int | None:
 
 
 def build_cases(
-    parsed: ParsedFile, mapping: dict[str, int], type_names: dict[str, str]
+    parsed: ParsedFile, mapping: dict[str, int], type_names: dict[str, str], custom_ids: set[str] | None = None
 ) -> tuple[list[ParsedCase], list[tuple[int, str]]]:
-    """Turn rows into cases. `type_names` maps lowercase type name -> canonical name.
-    Returns (cases, errors) where errors are (spreadsheet row number, message)."""
-    unknown = set(mapping) - set(FIELDS)
+    """Turn rows into cases. `type_names` maps lowercase type name -> canonical name; `custom_ids`
+    are the custom field ids that may be mapped (as "cf:<id>"). Custom cells are kept as raw text
+    for the caller to check against each field. Returns (cases, errors) where errors are
+    (spreadsheet row number, message)."""
+    allowed = set(FIELDS) | {CUSTOM_PREFIX + i for i in (custom_ids or set())}
+    unknown = set(mapping) - allowed
     if unknown:
         return [], [(1, f"Unknown field: {', '.join(sorted(unknown))}")]
     if "title" not in mapping:
@@ -230,10 +256,82 @@ def build_cases(
                 errors.append((row_no, f'Can\'t read estimate "{raw}" (use minutes, e.g. 30 or 1h 30m)'))
             case.estimate = minutes
         case.steps = _steps(steps_cell, expected_cell)
+        for id_field in ("external_id", "automation_id"):
+            if raw := cell(row, id_field):
+                if len(raw) > 200:
+                    errors.append((row_no, f"{_ID_LABELS[id_field]} is longer than 200 characters"))
+                setattr(case, id_field, raw[:200])
+        for key in mapping:
+            if key.startswith(CUSTOM_PREFIX) and (raw := cell(row, key)):
+                case.custom[key[len(CUSTOM_PREFIX):]] = raw
         cases.append(case)
         current = case
 
+    seen: dict[tuple[str, str], int] = {}
     for case in cases:
         if len(case.steps) > 200:
             errors.append((case.row, "A case can have at most 200 steps"))
+        for id_field in ("external_id", "automation_id"):
+            value = getattr(case, id_field)
+            if not value:
+                continue
+            first = seen.setdefault((id_field, value.lower()), case.row)
+            if first != case.row:
+                errors.append((case.row, f'{_ID_LABELS[id_field]} "{value}" is also used on row {first}'))
     return cases, errors
+
+
+_ID_LABELS = {"external_id": "External ID", "automation_id": "Automation ID"}
+_TRUE = {"yes", "y", "true", "1", "x", "checked", "on"}
+_FALSE = {"no", "n", "false", "0", "unchecked", "off"}
+_DATE_FORMATS = ("%Y-%m-%d", "%d/%m/%Y", "%m/%d/%Y", "%d-%m-%Y", "%d.%m.%Y", "%d %b %Y", "%b %d, %Y")
+
+
+def parse_custom_cell(field_type: str, options: dict, raw: str, people: dict[str, str]):
+    """A spreadsheet cell -> the value the API takes for this field type (validated afterwards by
+    custom_fields.clean_value). Raises ValueError with a message for cells that can't be read.
+    `people` maps lowercase email and name -> user id."""
+    from datetime import datetime
+
+    raw = raw.strip()
+    if field_type == "checkbox":
+        if raw.lower() in _TRUE:
+            return True
+        if raw.lower() in _FALSE:
+            return False
+        raise ValueError(f'"{raw}" is not Yes or No')
+    if field_type == "date":
+        for fmt in _DATE_FORMATS:
+            try:
+                return datetime.strptime(raw, fmt).date().isoformat()
+            except ValueError:
+                continue
+        raise ValueError(f'"{raw}" is not a date (use YYYY-MM-DD)')
+    if field_type == "integer":
+        try:
+            number = float(raw.replace(",", ""))
+        except ValueError:
+            raise ValueError(f'"{raw}" is not a whole number') from None
+        if not number.is_integer():
+            raise ValueError(f'"{raw}" is not a whole number')
+        return int(number)
+    if field_type in ("dropdown", "multiselect"):
+        by_label = {c["label"].lower(): c["id"] for c in options.get("choices", [])}
+        labels = [raw] if field_type == "dropdown" else [p.strip() for p in re.split(r"[,;\n]", raw) if p.strip()]
+        ids = []
+        for label in labels:
+            if label.lower() not in by_label:
+                known = ", ".join(c["label"] for c in options.get("choices", [])[:10])
+                raise ValueError(f'"{label}" is not one of the choices ({known})')
+            ids.append(by_label[label.lower()])
+        return ids[0] if field_type == "dropdown" else ids
+    if field_type == "steps":
+        return [{"instruction": _to_html(item), "expected": ""} for item in _split_numbered(raw)]
+    if field_type == "textarea":
+        return _to_html(raw) if options.get("rich") else raw
+    if field_type == "user":
+        uid = people.get(raw.lower())
+        if uid is None:
+            raise ValueError(f'"{raw}" is not a person in this project (use their email)')
+        return uid
+    return raw  # text, url

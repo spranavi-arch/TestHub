@@ -200,7 +200,7 @@ We build a single **FastAPI** service on **Azure Container Apps**, with a queue-
 | Frontend | React + TypeScript + Vite, TanStack Query and Table, TipTap editor, Recharts | Fast tables and a solid rich-text editor |
 | Backend | FastAPI, SQLAlchemy 2 (async), Alembic, Pydantic v2 | Team's existing strength |
 | Database | Azure Database for PostgreSQL Flexible Server | RLS for tenancy, jsonb + GIN for custom fields |
-| Queue and worker | Azure Service Bus + Container Apps with KEDA | Already used for Lexee workers |
+| Queue and worker | A `jobs` table in Postgres, claimed with `FOR UPDATE SKIP LOCKED`, and one worker container | No extra service to pay for or run; a job is saved in the same transaction as the change that caused it. Decided 2026-12-03 instead of Azure Service Bus, which is only worth it at far higher volume (swap the `enqueue()` adapter if that day comes) |
 | Files | Azure Blob Storage with SAS upload URLs | Browser uploads straight to storage |
 | Cache | Azure Cache for Redis | Dashboard caching and API rate limits |
 | Auth | Sessions + hashed API tokens; SAML in Phase 4 | Same API for UI and automation |
@@ -305,7 +305,7 @@ The plan has **five phases over 24 weeks**. Each phase ends at a gate with clear
 |---|---|---|
 | 0. Foundations | 1–2 | A: sign up, project, invite with role, roles enforced |
 | 1. Core MVP | 3–8 | B: internal pilot regression cycle |
-| 2. Depth | 9–14 | C: beta with 3–5 external teams |
+| 2. Depth | 9–14 | C: a second internal team runs a full cycle with Phase 2 features |
 | 3. Integrate and report | 15–19 | D: CI results in, Azure DevOps bug out |
 | 4. AI and enterprise | 20–24 | E: GA |
 
@@ -314,13 +314,14 @@ The plan has **five phases over 24 weeks**. Each phase ends at a gate with clear
 | Phase | Status |
 |---|---|
 | 0. Foundations | **Done.** Gate A passed on 2026-12-03: 55 API tests, plus browser checks of the full invite flow and of adding a member to a second project with a different role. |
-| 1. Core MVP | **In progress** (started 2026-12-03), in three slices: 1A repository and CSV import (**done**, commit 4126f67), 1B runs and execution (**done**, commit bb707f1; adds the Trend column, result files, Admin › Statuses and Settings), 1C run dashboard, My Work, onboarding questions and checklist, master–detail Roles, editing pending invites (**built**, awaiting review; Gate B rehearsal passes in the browser). Next: Gate B with the QA team, then Phase 2. |
-| 2–4 | Not started. Phase 2 starts only after Gate B. |
+| 1. Core MVP | **In progress** (started 2026-12-03), in three slices: 1A repository and CSV import (**done**, commit 4126f67), 1B runs and execution (**done**, commit bb707f1; adds the Trend column, result files, Admin › Statuses and Settings), 1C run dashboard, My Work, onboarding questions and checklist, master–detail Roles, editing pending invites (**done**, commit 4ac613a; Gate B rehearsal passes in the browser). Gate B with the QA team runs alongside Phase 2. |
+| 2. Depth | **In progress** (started 2026-12-03), in three slices: 2A fields and data (worker, custom fields, field sets, case types, CSV export, full import wizard; **built 2026-12-03, awaiting review**), 2B plans, issues and requirements, 2C collaboration and housekeeping. |
+| 3–4 | Not started. |
 
 **How Phase 0 differs from the steps below:**
 - It runs locally in Docker, because there is no Azure account yet: Postgres, Redis, Azurite (blob storage) and Mailpit (email). Moving to Azure means changing `.env` values only; see README.
 - Deferred to the phase that first needs them:
-  - Service Bus and the background worker: invite emails go out directly over SMTP. Comes with Phase 2 imports or Phase 3 webhooks.
+  - The background worker: added in slice 2A as a Postgres-backed job queue (a `jobs` table and one `worker` container; no Service Bus). It runs large CSV imports; invite and notification emails move to it in 2C.
   - `cli/`: Phase 3.
   - `infra/` Bicep and CI/CD: when an Azure account exists.
 
@@ -331,7 +332,7 @@ The plan has **five phases over 24 weeks**. Each phase ends at a gate with clear
 ### Phase 0: Foundations (weeks 1–2)
 1. Pick the product name and set up the design system: tokens, table, form, drawer and modal components.
 2. Create a monorepo with `api/` (FastAPI), `web/` (React), `cli/` (Node), and `infra/` (Bicep).
-3. Stand up Postgres, Blob storage, Service Bus, Redis and Container Apps for dev and staging, with CI/CD.
+3. Stand up Postgres, Blob storage, Redis and Container Apps (API, worker, web) for dev and staging, with CI/CD.
 4. Build tenancy: organisations, users, invite flow, email + password login, sessions, the RLS policy on `org_id`.
 5. Build the permission engine: roles, `project_members`, a `require("test_case.edit", project_id)` dependency used on every route.
 6. Set up the activity log writer, soft delete with `deleted_at`, the key counter service and the attachment upload flow.
@@ -354,21 +355,21 @@ The plan has **five phases over 24 weeks**. Each phase ends at a gate with clear
 **Gate B (internal pilot):** our own QA team runs a real regression cycle in the product instead of spreadsheets.
 
 ### Phase 2: Depth (weeks 9–14)
-1. Custom fields (all 10 types) for cases, results and issues, with project scoping, required fields and reorder.
+1. Custom fields (all 10 types) for cases and results, with project scoping, required fields and reorder. (Issues get no custom fields in Phase 2: decided 2026-12-03.)
 2. Field sets and test case types.
 3. CSV export, and the full import wizard: saved mappings, custom-field columns, import in the worker. Basic import ships in Phase 1.
 4. Test plans: create with up to 50 runs, the "ungrouped only" filter, overview stats, duplicate.
-5. Issue tracker: form, list, filters, side panel, status transitions with resolution comments, history tab, bulk delete.
-6. Issues from results: "Add Issue" on a failed or blocked result, plus an org setting to auto-create on Failed.
+5. Issue tracker, **slim** (decided 2026-12-03, because Azure DevOps stays the team's real tracker): key, title, description, status, priority, assignee, reporter, due date; list with filters and side panel; status transitions with resolution comments; history tab. No custom fields, bulk delete or time tracking on issues yet.
+6. Issues from results: "Add Issue" on a failed or blocked result, plus an org setting to auto-create on Failed (**off** by default).
 7. Requirements: CRUD, tags, External ID, case linking, derived status, trend indicator.
 8. Comments with @mentions, in-app and email notifications, the project activity stream.
 9. Version history view and diff for cases. Recycle bin restore. Audit log viewer.
 
-**Gate C (beta):** 3 to 5 friendly external teams onboard with an import from their spreadsheets.
+**Gate C (internal, decided 2026-12-03):** a second internal team, or a second project, runs a full cycle using custom fields, a plan, issues from results, requirements and comments. External beta waits until TestHub is offered outside the team.
 
 ### Phase 3: Integrate and report (weeks 15–19)
 1. Publish the REST API with token auth, OpenAPI docs and rate limits.
-2. Webhooks: events, signed payloads, a Service Bus worker with retries, the attempt log, manual retry, auto-deactivate, email to admins on failure, the `issueIds` response.
+2. Webhooks: events, signed payloads, the background worker with retries, the attempt log, manual retry, auto-deactivate, email to admins on failure, the `issueIds` response.
 3. JUnit import endpoint plus the npm CLI `import-junit-xml`, with the rules JSON and email on completion.
 4. Playwright and Cypress reporters that wrap the CLI.
 5. Native Azure DevOps integration: a failed result creates a Bug work item, linked both ways. Slack too. Webhook recipe docs for Jira, GitHub, GitLab, Linear and Teams.
@@ -413,7 +414,7 @@ The plan has **five phases over 24 weeks**. Each phase ends at a gate with clear
 
 ### Open decisions
 - Product name and whether it is internal-only or sold.
-- Should a Failed result auto-create an issue by default, or only when a setting is on?
+- ~~Should a Failed result auto-create an issue by default, or only when a setting is on?~~ Decided 2026-12-03: an org setting, off by default.
 - ~~Native Jira integration in Phase 3, or webhook recipe only?~~ Decided 2026-12-03: Azure DevOps is native (our team's tracker); Jira is a webhook recipe.
 - Single shared database with RLS, or a database per large tenant?
 - Pricing model: free tier limits and per-seat price.

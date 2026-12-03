@@ -77,6 +77,7 @@ class Result(Base):
     status_id: Mapped[uuid.UUID] = _fk("result_statuses.id", nullable=False)
     comment: Mapped[str] = mapped_column(String, nullable=False, default="")
     time_spent_min: Mapped[int | None] = mapped_column(Integer)
+    custom_values: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
     created_by: Mapped[uuid.UUID | None] = _fk("users.id")
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.clock_timestamp(), nullable=False

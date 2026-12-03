@@ -5,7 +5,8 @@ selection, assigning and locking need Test Run › Edit; deleting needs Test Run
 """
 
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy import delete, distinct, func, or_, select
@@ -14,6 +15,7 @@ from sqlalchemy.orm import aliased
 
 from app.core.activity import log_activity
 from app.core.cases import case_key
+from app.core.custom_fields import applicable_fields, clean_values
 from app.core.keys import next_number
 from app.core.permissions import Access, load_for, require_access
 from app.core.richtext import clean_html
@@ -232,6 +234,21 @@ async def list_assignees(
     )
 
 
+PAST_DEADLINE = "The deadline can't be in the past"
+
+
+def check_deadline(user: User, deadline: date | None) -> None:
+    """A new deadline must be today or later, where "today" is in the user's own time zone."""
+    if deadline is None:
+        return
+    try:
+        zone = ZoneInfo(user.timezone or "UTC")
+    except Exception:
+        zone = UTC
+    if deadline < datetime.now(zone).date():
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, PAST_DEADLINE)
+
+
 @router.post("/projects/{project_id}/runs", response_model=RunOut, status_code=status.HTTP_201_CREATED)
 async def create_run(
     body: RunCreate,
@@ -239,6 +256,7 @@ async def create_run(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> RunOut:
+    check_deadline(user, body.deadline)
     await check_assignee(db, access.project.id, body.assignee_id)
     chosen = await resolve_selection(db, access.project.id, body.selection)
     if not chosen:
@@ -283,6 +301,9 @@ async def update_run(
         data.pop("name")
     if "description" in data and data["description"] is None:
         data["description"] = ""
+    # An overdue run can keep its deadline; only a newly chosen date must not be in the past.
+    if "deadline" in data and data["deadline"] != run.deadline:
+        check_deadline(user, data["deadline"])
     changed = sorted(k for k, v in data.items() if getattr(run, k) != v)
     for k, v in data.items():
         setattr(run, k, v)
@@ -493,6 +514,7 @@ async def _results_out(db: AsyncSession, run_case: RunCase, user: User, locked: 
             id=r.id, run_case_id=r.run_case_id, status_id=r.status_id, comment=r.comment, time_spent_min=r.time_spent_min,
             created_by=r.created_by, created_by_name=name, created_at=r.created_at, updated_at=r.updated_at,
             can_edit=r.created_by == user.id and not locked, files=files.get(r.id, []),
+            custom_values=r.custom_values or {},
         )
         for r, name in rows
     ]
@@ -506,6 +528,7 @@ async def _detail(db: AsyncSession, rc: RunCase, run: TestRun, access: Access, u
         **_run_case_out(row, access.project.key).model_dump(),
         run_id=run.id, run_key=run_key(access.project.key, run.number), run_name=run.name, run_locked=run.is_locked,
         preconditions=version.preconditions, steps=[Step(**s) for s in version.steps],
+        case_custom_values=version.custom_values or {},
         results=await _results_out(db, rc, user, run.is_locked),
     )
 
@@ -519,11 +542,16 @@ async def get_run_case(
 
 
 # ------------------------------------------------------------------ results
-def _new_result(user: User, rc: RunCase, body: ResultIn, comment: str) -> Result:
+def _new_result(user: User, rc: RunCase, body: ResultIn, comment: str, values: dict) -> Result:
     return Result(
         id=uuid.uuid4(), org_id=user.org_id, run_case_id=rc.id, status_id=body.status_id, comment=comment,
-        time_spent_min=body.time_spent_min, created_by=user.id,
+        time_spent_min=body.time_spent_min, custom_values=values, created_by=user.id,
     )
+
+
+async def result_values(db: AsyncSession, project_id: uuid.UUID, values, *, check_required: bool = True) -> dict:
+    fields = await applicable_fields(db, "result", project_id)
+    return await clean_values(db, fields, values, project_id, check_required=check_required)
 
 
 @router.post("/run-cases/{run_case_id}/results", response_model=RunCaseDetail, status_code=status.HTTP_201_CREATED)
@@ -533,7 +561,8 @@ async def add_result(
     rc, run, access = await load_run_case(db, user, run_case_id, "test_run.view")  # rule 4: View is enough
     ensure_unlocked(run)
     await result_status(db, body.status_id)
-    db.add(_new_result(user, rc, body, clean_html(body.comment)))
+    values = await result_values(db, access.project.id, body.custom_values)
+    db.add(_new_result(user, rc, body, clean_html(body.comment), values))
     await db.flush()
     await refresh_status(db, rc)
     run.updated_at = datetime.now(UTC)
@@ -552,7 +581,9 @@ async def bulk_results(
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Some test cases were not found in this run")
     _need_to_know(access, user, list(cases))
     comment = clean_html(body.comment)
-    db.add_all(_new_result(user, rc, body, comment) for rc in cases)
+    # Bulk results skip required result fields: one form can't sensibly fill them for every case.
+    values = await result_values(db, access.project.id, body.custom_values, check_required=False)
+    db.add_all(_new_result(user, rc, body, comment, values) for rc in cases)
     await db.flush()
     for rc in cases:
         await refresh_status(db, rc)
@@ -573,6 +604,8 @@ async def edit_result(
         result.comment = clean_html(data["comment"])
     if "time_spent_min" in data:
         result.time_spent_min = data["time_spent_min"]
+    if data.get("custom_values") is not None:
+        result.custom_values = await result_values(db, access.project.id, data["custom_values"])
     result.updated_at = datetime.now(UTC)
     await db.flush()
     await refresh_status(db, rc)

@@ -169,6 +169,8 @@ export interface CaseDetail extends CaseSummary {
   created_at: string;
   created_by_name: string | null;
   updated_by_name: string | null;
+  field_set_id: string | null;
+  custom_values: CustomValues;
 }
 
 export interface CasePage {
@@ -191,6 +193,7 @@ export interface VersionDetail extends VersionSummary {
   type_name: string | null;
   priority: Priority;
   estimate_minutes: number | null;
+  custom_values: CustomValues;
 }
 
 export type ImportField =
@@ -202,14 +205,32 @@ export type ImportField =
   | "expected"
   | "priority"
   | "type"
-  | "estimate";
+  | "estimate"
+  | "external_id"
+  | "automation_id";
 
 export interface ImportPreview {
   headers: string[];
   rows: string[][];
   row_count: number;
   delimiter: string;
-  mapping: Partial<Record<ImportField, number>>;
+  mapping: Record<string, number>; // ImportField or "cf:<field id>"
+  custom_fields: ImportCustomField[];
+  background: boolean;
+}
+
+export interface ImportCustomField {
+  key: string;
+  name: string;
+  type: FieldType;
+  required: boolean;
+}
+
+export interface ImportMapping {
+  id: string;
+  name: string;
+  mapping: Record<string, string>; // field -> column header
+  created_at: string;
 }
 
 export interface ImportResult {
@@ -312,6 +333,7 @@ export interface RunResult {
   created_at: string;
   updated_at: string;
   can_edit: boolean;
+  custom_values: CustomValues;
   files: AttachmentInfo[];
 }
 
@@ -322,6 +344,7 @@ export interface RunCaseDetail extends RunCase {
   run_locked: boolean;
   preconditions: string;
   steps: Step[];
+  case_custom_values: CustomValues;
   results: RunResult[];
 }
 
@@ -415,3 +438,76 @@ export type OnboardingAnswers = Pick<
   Onboarding,
   "current_tool" | "automation" | "tracker"
 >;
+
+// ------------------------------------------------------------------ custom fields (Phase 2A)
+export type FieldType =
+  | "checkbox"
+  | "date"
+  | "dropdown"
+  | "integer"
+  | "multiselect"
+  | "steps"
+  | "text"
+  | "textarea"
+  | "url"
+  | "user";
+
+export type FieldEntity = "case" | "result";
+
+export interface Choice {
+  id: string;
+  label: string;
+}
+
+export interface FieldOptions {
+  choices?: Choice[];
+  expected?: boolean; // steps: has an Expected column
+  rich?: boolean; // textarea: rich text
+}
+
+export interface CustomField {
+  id: string;
+  entity: FieldEntity;
+  type: FieldType;
+  name: string;
+  description: string;
+  options: FieldOptions;
+  required: boolean;
+  position: number;
+  project_ids: string[] | null;
+  is_active: boolean;
+  field_set_ids: string[];
+}
+
+/** Stored values, keyed by field id. */
+export type CustomValues = Record<string, unknown>;
+
+export interface FieldSet {
+  id: string;
+  name: string;
+  field_ids: string[];
+  case_count: number;
+}
+
+export interface CaseTypeAdmin {
+  id: string;
+  name: string;
+  position: number;
+  case_count: number;
+}
+
+export type JobStatus = "queued" | "running" | "done" | "failed";
+
+export interface Job {
+  id: string;
+  kind: string;
+  status: JobStatus;
+  progress: number;
+  result: Record<string, unknown> | null;
+  error: string | null;
+  project_id: string | null;
+  created_by_name: string | null;
+  created_at: string;
+  started_at: string | null;
+  finished_at: string | null;
+}

@@ -37,6 +37,12 @@ import { Spinner } from "../../components/ui/Spinner";
 import { useToast } from "../../components/ui/Toast";
 import { PRIORITIES } from "../cases/Priority";
 
+/** Today as YYYY-MM-DD in the browser's time zone. */
+function todayLocal() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
 /** create: a new run. details: name, description, deadline. selection: which cases are in the run. */
 export type WizardMode =
   | { kind: "create" }
@@ -232,6 +238,12 @@ export function RunWizard({
                 <Input
                   id="run-deadline"
                   type="date"
+                  // No past days. An overdue run may keep the deadline it already has.
+                  min={
+                    run?.deadline && run.deadline < todayLocal()
+                      ? run.deadline
+                      : todayLocal()
+                  }
                   value={deadline}
                   onChange={(e) => setDeadline(e.target.value)}
                 />
