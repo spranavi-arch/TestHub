@@ -84,3 +84,29 @@ body {
   outline: 2px solid var(--color-brand);
   outline-offset: 2px;
 }
+
+/* Rich text (TipTap editor and stored HTML). Kept compact: it sits inside forms and side panels. */
+.rt { font-size: 0.875rem; line-height: 1.55; overflow-wrap: anywhere; }
+.rt > * + * { margin-top: 0.5em; }
+.rt ul { list-style: disc; padding-left: 1.4em; }
+.rt ol { list-style: decimal; padding-left: 1.4em; }
+.rt li > p { margin: 0; }
+.rt h3 { font-size: 1rem; font-weight: 600; }
+.rt h4 { font-size: 0.9rem; font-weight: 600; }
+.rt a { color: var(--color-brand); text-decoration: underline; }
+.rt code { background: var(--color-surface-2); border: 1px solid var(--color-border); border-radius: 4px; padding: 0 0.25em; font-size: 0.85em; }
+.rt pre { background: var(--color-surface-2); border: 1px solid var(--color-border); border-radius: 6px; padding: 0.6em 0.8em; overflow-x: auto; }
+.rt blockquote { border-left: 3px solid var(--color-border); padding-left: 0.8em; color: var(--color-muted); }
+.rt img { max-width: 100%; height: auto; border-radius: 6px; border: 1px solid var(--color-border); }
+.rt img.ProseMirror-selectednode { outline: 2px solid var(--color-brand); }
+.rt table { border-collapse: collapse; width: 100%; table-layout: fixed; }
+.rt th, .rt td { border: 1px solid var(--color-border); padding: 0.3em 0.5em; vertical-align: top; }
+.rt th { background: var(--color-surface-2); font-weight: 600; text-align: left; }
+.rt-editor p.is-editor-empty:first-child::before {
+  content: attr(data-placeholder);
+  color: var(--color-muted);
+  float: left;
+  height: 0;
+  pointer-events: none;
+}
+.rt-editor .selectedCell { background: var(--color-brand-soft); }

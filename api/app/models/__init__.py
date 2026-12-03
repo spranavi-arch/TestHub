@@ -1,9 +1,12 @@
 from app.models.base import Base
+from app.models.execution import Result, ResultStatus, RunCase, TestRun
 from app.models.org import Invitation, Organization, Role, User
 from app.models.platform import ActivityLog, Attachment, KeyCounter
 from app.models.project import Project, ProjectMember
+from app.models.repository import PRIORITIES, Section, TestCase, TestCaseType, TestCaseVersion, TestSuite
 
 __all__ = [
+    "PRIORITIES",
     "ActivityLog",
     "Attachment",
     "Base",
@@ -12,6 +15,15 @@ __all__ = [
     "Organization",
     "Project",
     "ProjectMember",
+    "Result",
+    "ResultStatus",
     "Role",
+    "RunCase",
+    "Section",
+    "TestCase",
+    "TestCaseType",
+    "TestCaseVersion",
+    "TestRun",
+    "TestSuite",
     "User",
 ]

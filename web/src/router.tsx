@@ -9,6 +9,7 @@ import { Login } from "./pages/auth/Login";
 import { Signup } from "./pages/auth/Signup";
 import { MyWork } from "./pages/MyWork";
 import { Profile } from "./pages/Profile";
+import { TestCases } from "./pages/cases/TestCases";
 import { ProjectHome } from "./pages/project/ProjectHome";
 import { Projects } from "./pages/Projects";
 
@@ -28,6 +29,7 @@ export const router = createBrowserRouter([
       { path: "my-work", element: <MyWork /> },
       { path: "projects", element: <Projects /> },
       { path: "projects/:projectId", element: <ProjectHome /> },
+      { path: "projects/:projectId/cases", element: <TestCases /> },
       { path: "admin/users", element: <AdminUsers /> },
       { path: "admin/roles", element: <AdminRoles /> },
       { path: "profile", element: <Profile /> },

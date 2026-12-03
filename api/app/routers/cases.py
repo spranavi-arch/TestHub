@@ -1,0 +1,420 @@
+"""Test cases: create, edit (every save is a new immutable version), list, bulk actions."""
+
+import uuid
+from datetime import UTC, datetime
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy import func, or_, select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
+
+from app.core.activity import log_activity
+from app.core.cases import (
+    VERSIONED_FIELDS,
+    add_version,
+    case_key,
+    check_type,
+    clean_steps,
+    default_estimate,
+    latest_version,
+    new_case,
+    next_case_position,
+)
+from app.core.keys import next_number
+from app.core.permissions import Access, load_for, require_access
+from app.core.richtext import clean_html
+from app.core.tenancy import get_current_user, get_db
+from app.models import Section, TestCase, TestCaseType, TestCaseVersion, TestSuite, User
+from app.routers.repository import load_section
+from app.schemas.repository import (
+    BulkResult,
+    CaseBulk,
+    CaseCreate,
+    CaseDetail,
+    CaseOut,
+    CasePage,
+    CaseUpdate,
+    ReorderIn,
+    Step,
+    VersionDetail,
+    VersionSummary,
+)
+
+router = APIRouter(tags=["test cases"])
+
+Creator = aliased(User)
+Updater = aliased(User)
+
+
+async def _case(db: AsyncSession, case_id: uuid.UUID):
+    c = await db.scalar(select(TestCase).where(TestCase.id == case_id, TestCase.deleted_at.is_(None)))
+    return (c, c.project_id) if c else None
+
+
+async def load_case(db, user, case_id, permission) -> tuple[TestCase, Access]:
+    return await load_for(db, user, _case, case_id, permission, "Test case not found")
+
+
+ID_FIELDS = ("external_id", "automation_id")
+ID_LABELS = {"external_id": "External ID", "automation_id": "Automation ID"}
+
+
+async def check_ids(db: AsyncSession, project_id: uuid.UUID, ids: dict, exclude: uuid.UUID | None = None) -> None:
+    """External and Automation IDs are unique within a project (ignoring case and deleted cases)."""
+    for field, value in ids.items():
+        if not value:
+            continue
+        column = getattr(TestCase, field)
+        query = select(TestCase.number).where(
+            TestCase.project_id == project_id, TestCase.deleted_at.is_(None), func.lower(column) == value.lower()
+        )
+        if exclude:
+            query = query.where(TestCase.id != exclude)
+        taken = await db.scalar(query.limit(1))
+        if taken is not None:
+            raise HTTPException(
+                status.HTTP_409_CONFLICT, f"{ID_LABELS[field]} \"{value}\" is already used by another test case in this project"
+            )
+
+
+def _list_query():
+    return (
+        select(TestCase, Section.suite_id, TestCaseType.name)
+        .join(Section, Section.id == TestCase.section_id)
+        .join(TestSuite, TestSuite.id == Section.suite_id)
+        .outerjoin(TestCaseType, TestCaseType.id == TestCase.type_id)
+        .where(TestCase.deleted_at.is_(None))
+    )
+
+
+def _out(case: TestCase, suite_id: uuid.UUID, type_name: str | None, project_key: str) -> CaseOut:
+    return CaseOut(
+        id=case.id, key=case_key(project_key, case.number), number=case.number, title=case.title,
+        suite_id=suite_id, section_id=case.section_id, type_id=case.type_id, type_name=type_name,
+        priority=case.priority, estimate_minutes=case.estimate_minutes, position=case.position,
+        version_no=case.version_no, updated_at=case.updated_at,
+    )
+
+
+async def _detail(db: AsyncSession, case: TestCase, project_key: str) -> CaseDetail:
+    row = (
+        await db.execute(
+            select(Section.suite_id, TestCaseType.name, Creator.name, Updater.name)
+            .select_from(TestCase)
+            .join(Section, Section.id == TestCase.section_id)
+            .outerjoin(TestCaseType, TestCaseType.id == TestCase.type_id)
+            .outerjoin(Creator, Creator.id == TestCase.created_by)
+            .outerjoin(Updater, Updater.id == TestCase.updated_by)
+            .where(TestCase.id == case.id)
+        )
+    ).one()
+    suite_id, type_name, created_by, updated_by = row
+    version = await latest_version(db, case)
+    return CaseDetail(
+        **_out(case, suite_id, type_name, project_key).model_dump(),
+        external_id=case.external_id,
+        automation_id=case.automation_id,
+        preconditions=version.preconditions,
+        steps=[Step(**s) for s in version.steps],
+        created_at=case.created_at,
+        created_by_name=created_by,
+        updated_by_name=updated_by,
+    )
+
+
+async def _log(db, user, project_id, action, case: TestCase, diff=None):
+    await log_activity(
+        db, org_id=user.org_id, actor_id=user.id, action=action, entity_type="test_case",
+        entity_id=case.id, project_id=project_id, diff={"number": case.number, "title": case.title} | (diff or {}),
+    )
+
+
+# ------------------------------------------------------------------ list / create
+@router.get("/projects/{project_id}/cases", response_model=CasePage)
+async def list_cases(
+    access: Access = Depends(require_access("test_case.view")),
+    db: AsyncSession = Depends(get_db),
+    suite_id: uuid.UUID | None = None,
+    section_id: uuid.UUID | None = None,
+    type_id: list[uuid.UUID] = Query(default=[]),
+    priority: list[str] = Query(default=[]),
+    q: str | None = Query(default=None, max_length=200),
+    offset: int = Query(0, ge=0),
+    limit: int = Query(100, ge=1, le=500),
+) -> CasePage:
+    query = _list_query().where(TestCase.project_id == access.project.id)
+    if suite_id:
+        query = query.where(Section.suite_id == suite_id)
+    if section_id:
+        query = query.where(TestCase.section_id == section_id)
+    if type_id:
+        query = query.where(TestCase.type_id.in_(type_id))
+    if priority:
+        query = query.where(TestCase.priority.in_(priority))
+    if q and q.strip():
+        term = q.strip()
+        key_number = term.rsplit("-", 1)[-1]
+        conditions = [
+            TestCase.title.ilike(f"%{term}%"),
+            func.lower(TestCase.external_id) == term.lower(),
+            func.lower(TestCase.automation_id) == term.lower(),
+        ]
+        if key_number.isdigit():
+            conditions.append(TestCase.number == int(key_number))
+        query = query.where(or_(*conditions))
+    total = await db.scalar(select(func.count()).select_from(query.subquery())) or 0
+    rows = (
+        await db.execute(
+            query.order_by(TestSuite.position, Section.position, TestCase.position, TestCase.number)
+            .offset(offset)
+            .limit(limit)
+        )
+    ).all()
+    return CasePage(items=[_out(c, s, t, access.project.key) for c, s, t in rows], total=total)
+
+
+@router.post("/projects/{project_id}/cases", response_model=CaseDetail, status_code=status.HTTP_201_CREATED)
+async def create_case(
+    body: CaseCreate,
+    access: Access = Depends(require_access("test_case.edit")),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> CaseDetail:
+    section, _ = await load_section(db, user, body.section_id, "test_case.edit")
+    if section.project_id != access.project.id:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Section belongs to another project")
+    await check_type(db, body.type_id)
+    ids = {f: getattr(body, f) for f in ID_FIELDS}
+    await check_ids(db, access.project.id, ids)
+    content = body.model_dump(exclude={"section_id", *ID_FIELDS})
+    if content["estimate_minutes"] is None:
+        content["estimate_minutes"] = await default_estimate(db, user.org_id)
+    case, content = new_case(
+        user=user, section=section,
+        number=await next_number(db, user.org_id, "case", scope_id=access.project.id),
+        position=await next_case_position(db, section.id), content=content,
+    )
+    case.external_id, case.automation_id = ids["external_id"], ids["automation_id"]
+    db.add(case)
+    await db.flush()
+    add_version(db, case, content, user)
+    await db.flush()
+    await db.refresh(case)
+    await _log(db, user, access.project.id, "case.created", case)
+    return await _detail(db, case, access.project.key)
+
+
+# ------------------------------------------------------------------ one case
+@router.get("/cases/{case_id}", response_model=CaseDetail)
+async def get_case(
+    case_id: uuid.UUID, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)
+) -> CaseDetail:
+    case, access = await load_case(db, user, case_id, "test_case.view")
+    return await _detail(db, case, access.project.key)
+
+
+@router.patch("/cases/{case_id}", response_model=CaseDetail)
+async def update_case(
+    case_id: uuid.UUID,
+    body: CaseUpdate,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> CaseDetail:
+    case, access = await load_case(db, user, case_id, "test_case.edit")
+    # Lock the row so two saves can't both become version N+1.
+    await db.execute(select(TestCase.id).where(TestCase.id == case.id).with_for_update())
+    await db.refresh(case)
+    if body.version_no != case.version_no:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            f"This case was changed by someone else (now version {case.version_no}). Reload it and apply your changes again.",
+        )
+    data = body.model_dump(exclude_unset=True, exclude={"version_no"})
+
+    if "section_id" in data:
+        section_id = data.pop("section_id")
+        if section_id is not None and section_id != case.section_id:
+            section, _ = await load_section(db, user, section_id, "test_case.edit")
+            if section.project_id != case.project_id:
+                raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Section belongs to another project")
+            case.section_id = section.id
+            case.position = await next_case_position(db, section.id)
+            await _log(db, user, access.project.id, "case.moved", case, {"section": section.name})
+
+    ids = {f: data.pop(f) for f in ID_FIELDS if f in data}
+    ids = {f: v for f, v in ids.items() if v != getattr(case, f)}
+    if ids:
+        await check_ids(db, case.project_id, ids, exclude=case.id)
+        for f, v in ids.items():
+            setattr(case, f, v)
+        case.updated_by, case.updated_at = user.id, datetime.now(UTC)
+
+    current = await latest_version(db, case)
+    content = {f: getattr(current, f) for f in VERSIONED_FIELDS}
+    if "title" in data and data["title"] is None:
+        data.pop("title")
+    if "priority" in data and data["priority"] is None:
+        data.pop("priority")
+    if "type_id" in data:
+        await check_type(db, data["type_id"])
+    if "preconditions" in data:
+        data["preconditions"] = clean_html(data["preconditions"])
+    if "steps" in data:
+        data["steps"] = clean_steps(data["steps"] or [])
+    new_content = content | data
+    changed = [f for f in VERSIONED_FIELDS if new_content[f] != content[f]]
+
+    if changed:
+        case.version_no += 1
+        for f in ("title", "type_id", "priority", "estimate_minutes"):
+            setattr(case, f, new_content[f])
+        case.updated_by = user.id
+        case.updated_at = datetime.now(UTC)
+        add_version(db, case, new_content, user)
+        await _log(db, user, access.project.id, "case.updated", case, {"version": case.version_no, "fields": changed + sorted(ids)})
+    elif ids:
+        await _log(db, user, access.project.id, "case.updated", case, {"version": case.version_no, "fields": sorted(ids)})
+    await db.flush()
+    await db.refresh(case)
+    return await _detail(db, case, access.project.key)
+
+
+@router.delete("/cases/{case_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_case(
+    case_id: uuid.UUID, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)
+) -> None:
+    case, access = await load_case(db, user, case_id, "test_case.delete")
+    case.deleted_at, case.deleted_batch = datetime.now(UTC), uuid.uuid4()
+    await _log(db, user, access.project.id, "case.deleted", case)
+
+
+# ------------------------------------------------------------------ versions
+@router.get("/cases/{case_id}/versions", response_model=list[VersionSummary])
+async def list_versions(
+    case_id: uuid.UUID, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)
+) -> list[VersionSummary]:
+    case, _ = await load_case(db, user, case_id, "test_case.view")
+    rows = await db.execute(
+        select(TestCaseVersion, User.name)
+        .outerjoin(User, User.id == TestCaseVersion.created_by)
+        .where(TestCaseVersion.case_id == case.id)
+        .order_by(TestCaseVersion.version_no.desc())
+    )
+    return [
+        VersionSummary(version_no=v.version_no, title=v.title, created_at=v.created_at, created_by_name=name)
+        for v, name in rows.all()
+    ]
+
+
+@router.get("/cases/{case_id}/versions/{version_no}", response_model=VersionDetail)
+async def get_version(
+    case_id: uuid.UUID, version_no: int, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)
+) -> VersionDetail:
+    case, _ = await load_case(db, user, case_id, "test_case.view")
+    row = (
+        await db.execute(
+            select(TestCaseVersion, User.name, TestCaseType.name)
+            .outerjoin(User, User.id == TestCaseVersion.created_by)
+            .outerjoin(TestCaseType, TestCaseType.id == TestCaseVersion.type_id)
+            .where(TestCaseVersion.case_id == case.id, TestCaseVersion.version_no == version_no)
+        )
+    ).first()
+    if row is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Version not found")
+    v, author, type_name = row
+    return version_detail(v, author, type_name)
+
+
+def version_detail(v: TestCaseVersion, author: str | None, type_name: str | None) -> VersionDetail:
+    return VersionDetail(
+        id=v.id, version_no=v.version_no, title=v.title, created_at=v.created_at, created_by_name=author,
+        preconditions=v.preconditions, steps=[Step(**s) for s in v.steps], type_id=v.type_id,
+        type_name=type_name, priority=v.priority, estimate_minutes=v.estimate_minutes,
+    )
+
+
+# ------------------------------------------------------------------ bulk and reorder
+@router.post("/projects/{project_id}/cases/bulk", response_model=BulkResult)
+async def bulk_cases(
+    body: CaseBulk,
+    access: Access = Depends(require_access("test_case.view")),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> BulkResult:
+    needed = "test_case.delete" if body.action == "delete" else "test_case.edit"
+    if not access.can(needed):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, f"Missing permission: {needed}")
+    cases = (
+        await db.scalars(
+            select(TestCase)
+            .where(TestCase.id.in_(body.ids), TestCase.project_id == access.project.id, TestCase.deleted_at.is_(None))
+            .order_by(TestCase.position)
+            .with_for_update()
+        )
+    ).all()
+    if len(cases) != len(set(body.ids)):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Some test cases were not found")
+
+    if body.action == "delete":
+        now, batch = datetime.now(UTC), uuid.uuid4()
+        for c in cases:
+            c.deleted_at, c.deleted_batch = now, batch
+        await log_activity(
+            db, org_id=user.org_id, actor_id=user.id, action="cases.deleted", entity_type="test_case",
+            entity_id=None, project_id=access.project.id, diff={"count": len(cases)},
+        )
+    elif body.action == "move":
+        if body.section_id is None:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "section_id is required to move")
+        section, _ = await load_section(db, user, body.section_id, "test_case.edit")
+        if section.project_id != access.project.id:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Section belongs to another project")
+        position = await next_case_position(db, section.id)
+        for c in cases:
+            if c.section_id != section.id:
+                c.section_id, c.position = section.id, position
+                position += 1
+        await log_activity(
+            db, org_id=user.org_id, actor_id=user.id, action="cases.moved", entity_type="test_case",
+            entity_id=None, project_id=access.project.id, diff={"count": len(cases), "section": section.name},
+        )
+    else:
+        fields = body.model_dump(include={"priority", "type_id"}, exclude_none=True)
+        if not fields:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Nothing to update")
+        await check_type(db, fields.get("type_id"))
+        for c in cases:
+            current = await latest_version(db, c)
+            content = {f: getattr(current, f) for f in VERSIONED_FIELDS}
+            if all(content[k] == v for k, v in fields.items()):
+                continue
+            content |= fields
+            c.version_no += 1
+            for k, v in fields.items():
+                setattr(c, k, v)
+            c.updated_by, c.updated_at = user.id, datetime.now(UTC)
+            add_version(db, c, content, user)
+        await log_activity(
+            db, org_id=user.org_id, actor_id=user.id, action="cases.updated", entity_type="test_case",
+            entity_id=None, project_id=access.project.id, diff={"count": len(cases), "fields": sorted(fields)},
+        )
+    await db.flush()
+    return BulkResult(count=len(cases))
+
+
+@router.post("/sections/{section_id}/cases/reorder", status_code=status.HTTP_204_NO_CONTENT)
+async def reorder_cases(
+    section_id: uuid.UUID, body: ReorderIn, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)
+) -> None:
+    section, _ = await load_section(db, user, section_id, "test_case.edit")
+    live = set(
+        (
+            await db.scalars(
+                select(TestCase.id).where(TestCase.section_id == section.id, TestCase.deleted_at.is_(None))
+            )
+        ).all()
+    )
+    if set(body.ids) != live or len(body.ids) != len(live):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "The list must contain every case in the section exactly once")
+    for position, case_id in enumerate(body.ids, start=1):
+        await db.execute(update(TestCase).where(TestCase.id == case_id).values(position=position))

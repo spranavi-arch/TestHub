@@ -6,6 +6,9 @@ permission gets 403.
 """
 
 import uuid
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from typing import TypeVar
 
 from fastapi import Depends, HTTPException, status
 from sqlalchemy import select
@@ -13,6 +16,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.tenancy import get_current_user, get_db
 from app.models import Project, ProjectMember, Role, User
+
+T = TypeVar("T")
 
 AREAS = ["project", "test_case", "test_run", "dashboard", "issue", "requirement", "report"]
 ACTIONS = ["view", "edit", "delete"]
@@ -66,6 +71,62 @@ async def check_project_permission(db: AsyncSession, user: User, project_id: uui
     if permission not in perms:
         raise HTTPException(status.HTTP_403_FORBIDDEN, f"Missing permission: {permission}")
     return project
+
+
+@dataclass
+class Access:
+    """What a route needs after an access check: the project and the caller's permissions in it."""
+
+    project: Project
+    permissions: list[str]
+
+    def can(self, permission: str) -> bool:
+        return permission in self.permissions
+
+
+async def check_access(db: AsyncSession, user: User, project_id: uuid.UUID, permission: str) -> Access:
+    project = await check_project_permission(db, user, project_id, permission)
+    perms = await effective_permissions(db, user, project_id) or []
+    return Access(project=project, permissions=perms)
+
+
+def require_access(permission: str):
+    """Like require(), for {project_id} paths, but returns Access (project + permissions)."""
+    if permission not in ALL_PERMISSIONS:
+        raise RuntimeError(f"Unknown permission in code: {permission}")
+
+    async def dependency(
+        project_id: uuid.UUID,
+        user: User = Depends(get_current_user),
+        db: AsyncSession = Depends(get_db),
+    ) -> Access:
+        return await check_access(db, user, project_id, permission)
+
+    return dependency
+
+
+async def load_for(
+    db: AsyncSession,
+    user: User,
+    loader: Callable[[AsyncSession, uuid.UUID], Awaitable[tuple[T, uuid.UUID] | None]],
+    obj_id: uuid.UUID,
+    permission: str,
+    not_found: str,
+) -> tuple[T, Access]:
+    """For paths like /cases/{id} that carry no project id: load the row (RLS-scoped),
+    then check the permission on the project it belongs to. A missing row and a project
+    the caller can't see both answer 404, so ids can't be probed."""
+    found = await loader(db, obj_id)
+    if found is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, not_found)
+    obj, project_id = found
+    try:
+        access = await check_access(db, user, project_id, permission)
+    except HTTPException as exc:
+        if exc.status_code == status.HTTP_404_NOT_FOUND:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, not_found) from None
+        raise
+    return obj, access
 
 
 def require(permission: str):

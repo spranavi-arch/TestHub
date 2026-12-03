@@ -2,6 +2,8 @@ import type { Activity } from "../../api/types";
 
 const FIELD_LABELS: Record<string, string> = { name: "name", key: "key", description: "description" };
 
+const count = (n: unknown, noun: string) => (typeof n === "number" && n > 0 ? ` and ${n} ${noun}${n === 1 ? "" : "s"}` : "");
+
 /** Plain-language sentence for an activity event, without the actor's name. */
 export function describeActivity(a: Activity): string {
   const d = a.diff as Record<string, unknown>;
@@ -27,6 +29,34 @@ export function describeActivity(a: Activity): string {
     }
     case "invite.created":
       return `invited ${str(d.email)} as ${str(d.role)}`;
+    case "suite.created":
+      return `created suite ${str(d.name)}`;
+    case "suite.updated":
+      return d.name ? `renamed a suite to ${str((d.name as { to?: string }).to)}` : "updated a suite";
+    case "suite.deleted":
+      return `deleted suite ${str(d.name)}${count(d.cases, "test case")}`;
+    case "section.created":
+      return `added section ${str(d.name)} to ${str(d.suite)}`;
+    case "section.updated":
+      return d.name ? `renamed a section to ${str((d.name as { to?: string }).to)}` : "updated a section";
+    case "section.deleted":
+      return `deleted section ${str(d.name)}${count(d.cases, "test case")}`;
+    case "case.created":
+      return `created test case ${str(d.title)}`;
+    case "case.updated":
+      return `edited test case ${str(d.title)} (version ${d.version})`;
+    case "case.moved":
+      return `moved test case ${str(d.title)} to ${str(d.section)}`;
+    case "case.deleted":
+      return `deleted test case ${str(d.title)}`;
+    case "cases.imported":
+      return `imported ${d.count} test cases${d.file ? ` from ${str(d.file)}` : ""}`;
+    case "cases.moved":
+      return `moved ${d.count} test cases to ${str(d.section)}`;
+    case "cases.updated":
+      return `updated ${d.count} test cases`;
+    case "cases.deleted":
+      return `deleted ${d.count} test cases`;
     default:
       return a.action;
   }

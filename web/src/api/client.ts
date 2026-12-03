@@ -44,3 +44,11 @@ export function errorText(error: unknown): string {
   if (error instanceof Error) return error.message;
   return "Something went wrong";
 }
+
+/** multipart/form-data request (file uploads to the API, e.g. CSV import). */
+export async function apiForm<T>(path: string, form: FormData): Promise<T> {
+  const response = await fetch(`/api/v1${path}`, { method: "POST", credentials: "same-origin", body: form });
+  const data = await response.json().catch(() => null);
+  if (!response.ok) throw new ApiError(response.status, messageFrom(data, response.status), data);
+  return data as T;
+}

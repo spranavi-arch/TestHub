@@ -35,3 +35,18 @@ export function suggestKey(name: string): string {
   const key = words.length === 1 ? words[0].slice(0, 3) : words.map((w) => w[0]).join("");
   return /^[A-Z]/.test(key) ? key.slice(0, 10) : `P${key}`.slice(0, 10);
 }
+
+/** 90 -> "1h 30m", 45 -> "45m", null -> "". */
+export function formatMinutes(minutes: number | null | undefined): string {
+  if (minutes === null || minutes === undefined) return "";
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  if (!h) return `${m}m`;
+  return m ? `${h}h ${m}m` : `${h}h`;
+}
+
+export function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+}

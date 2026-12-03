@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import settings
 from app.core.activity import changes, log_activity
 from app.core.permissions import ALL_PERMISSIONS, SEED_ROLES
+from app.core.seed import seed_org_defaults
 from app.core.security import (
     burn_password_check,
     clear_session_cookie,
@@ -85,6 +86,7 @@ async def signup(body: SignupIn, response: Response, db: AsyncSession = Depends(
     db.add(user)
     for role_name, perms in SEED_ROLES.items():
         db.add(Role(org_id=org.id, name=role_name, permissions=perms, is_system=True))
+    seed_org_defaults(db, org.id)
     try:
         await db.flush()
     except IntegrityError:  # lost a race with another sign-up for the same email

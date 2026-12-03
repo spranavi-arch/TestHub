@@ -110,3 +110,118 @@ export interface InvitePublic {
   invited_by: string | null;
   status: "pending" | "accepted" | "expired";
 }
+
+// ------------------------------------------------------------------ repository
+export type Priority = "critical" | "high" | "medium" | "low";
+
+export interface Section {
+  id: string;
+  suite_id: string;
+  name: string;
+  description: string;
+  position: number;
+  case_count: number;
+}
+
+export interface Suite {
+  id: string;
+  name: string;
+  description: string;
+  position: number;
+  case_count: number;
+  sections: Section[];
+}
+
+export interface CaseType {
+  id: string;
+  name: string;
+  position: number;
+}
+
+export interface Step {
+  instruction: string;
+  expected: string;
+}
+
+export interface CaseSummary {
+  id: string;
+  key: string;
+  number: number;
+  title: string;
+  suite_id: string;
+  section_id: string;
+  type_id: string | null;
+  type_name: string | null;
+  priority: Priority;
+  estimate_minutes: number | null;
+  position: number;
+  version_no: number;
+  updated_at: string;
+}
+
+export interface CaseDetail extends CaseSummary {
+  external_id: string | null;
+  automation_id: string | null;
+  preconditions: string;
+  steps: Step[];
+  created_at: string;
+  created_by_name: string | null;
+  updated_by_name: string | null;
+}
+
+export interface CasePage {
+  items: CaseSummary[];
+  total: number;
+}
+
+export interface VersionSummary {
+  version_no: number;
+  title: string;
+  created_at: string;
+  created_by_name: string | null;
+}
+
+export interface VersionDetail extends VersionSummary {
+  id: string;
+  preconditions: string;
+  steps: Step[];
+  type_id: string | null;
+  type_name: string | null;
+  priority: Priority;
+  estimate_minutes: number | null;
+}
+
+export type ImportField =
+  | "suite"
+  | "section"
+  | "title"
+  | "preconditions"
+  | "steps"
+  | "expected"
+  | "priority"
+  | "type"
+  | "estimate";
+
+export interface ImportPreview {
+  headers: string[];
+  rows: string[][];
+  row_count: number;
+  delimiter: string;
+  mapping: Partial<Record<ImportField, number>>;
+}
+
+export interface ImportResult {
+  cases: number;
+  suites: number;
+  sections: number;
+}
+
+export interface AttachmentInfo {
+  id: string;
+  owner_type: string;
+  owner_id: string;
+  filename: string;
+  size: number;
+  mime: string;
+  created_at: string;
+}

@@ -50,7 +50,10 @@ Tuskr has 14 feature areas. Each one below lists the behaviours we need to match
 - **Estimated time** per case. The default comes from global settings. It feeds workload charts and planned vs actual reporting.
 - **Type** (admin-defined list), **priority**, **custom fields**, **field set**.
 - **CSV import and export**, with column mapping, to move cases in from spreadsheets and other tools.
+- **External ID** and **Automation ID** per case, each unique within the project. The Automation ID is what Playwright results are matched on in Phase 3.
+- **Files:** attachments on a case (up to 20, 25 MB each). Not versioned.
 - **References:** links to requirements and external IDs (e.g. Jira keys) for traceability.
+- **Editor:** pick suite and section, creating either from the form; Reset; Save & Add Another.
 - **Comments:** threaded discussions with @mentions.
 - **Version history:** every edit is kept, with an audit trail.
 - **Permissions:** Test Case > View, Add & Edit, Delete.
@@ -101,6 +104,7 @@ A run follows three steps: select cases, assign them to testers, then testers ex
 - **Status** is derived from the latest results of the linked cases.
 - **Detail view:** linked cases with a trend indicator for how each has performed recently.
 - **Filters:** free-text search and tag chips that combine.
+- **Empty list:** a Create Requirement button, under a dismissible help banner.
 - **AI Analyze:** reviews the requirement and its cases, then flags gaps in coverage.
 
 ### 3.7 Reports
@@ -114,7 +118,8 @@ A run follows three steps: select cases, assign them to testers, then testers ex
 ### 3.8 Roles and permissions
 - A role is a named set of permissions. A user gets **one role per project**, so Joe can be Tester in P1 and Lead in P2.
 - **Permission areas:** Project, Test Case, Test Run, Dashboard, Issues, Requirements, Reports. Each has View, Add & Edit, Delete.
-- **Seeded roles:** Tester (view only, can add results) and Lead (adds dashboard and edit rights).
+- **Seeded roles:** Tester (view only, can add results) and Lead (adds dashboard and edit rights). Tuskr's role list also shows a third role, **Manager**; it isn't confirmed whether that one is seeded or was created by a user.
+- **Roles page:** master–detail. The role list is on the left and the permission grid on the right, with **Reset** and **Save**. **View** appears ticked and locked (greyed out), so a role can always view the areas it has.
 - **Administrator** is an org-level flag, separate from project roles.
 
 ### 3.9 Administration
@@ -127,6 +132,7 @@ A run follows three steps: select cases, assign them to testers, then testers ex
 - **SSO:** SAML.
 - **Audit logs:** who did what, when.
 - **Recycle bin:** restore or permanently delete anything soft-deleted.
+- **Also in the admin menu:** Jobs (likely the status of background jobs such as imports and exports), Subscription (plan and billing), Migrate (import from other tools), plus Invite and Integrations shortcuts.
 
 ### 3.10 Webhooks
 - POSTs result JSON to your URL when a result is created, updated or deleted.
@@ -154,6 +160,9 @@ Natural-language prompts that call the product's own actions. Tuskr uses OpenAI;
 
 ### 3.14 Collaboration and extras
 - **My Work:** my active runs, my testing queue, unread messages.
+- **Navigation:**
+    - **Sidebar (collapsible):** My Work, a current-project switcher, the project items (Dashboard, Requirements, Test Cases, Test Runs, Reports, AI Assistant), General (All Projects, Global Reports) and Admin.
+    - **Top bar:** search (Ctrl K), Create, Feedback, Help Center and the user menu.
 - **Notifications:** @mentions in-app and by email.
 - **Activity stream** per project, filterable.
 - **Shareable calendar** of run deadlines and milestones.
@@ -225,7 +234,7 @@ The schema needs about **30 Postgres tables**. Every tenant table carries `org_i
 | projects | id, org_id, key, name, external_id, automation_id | key prefixes case keys, e.g. LEX |
 | test_suites | id, project_id, name, position | |
 | sections | id, suite_id, name, position | |
-| test_cases | id, project_id, section_id, key, title, type_id, priority, estimate_minutes, field_set_id, current_version_id | |
+| test_cases | id, project_id, section_id, key, title, type_id, priority, estimate_minutes, external_id, automation_id, field_set_id, current_version_id | external_id and automation_id unique per project, ignoring case and deleted cases |
 | test_case_versions | id, case_id, version_no, title, preconditions, steps jsonb, custom_values jsonb, created_by, created_at | immutable; every edit adds a row |
 | test_case_types | id, org_id, name, position | |
 | requirements | id, project_id, key, name, description, external_id, tags text[] | external_id unique per project |
@@ -297,8 +306,27 @@ The plan has **five phases over 24 weeks**. Each phase ends at a gate with clear
 | 0. Foundations | 1–2 | A: sign up, project, invite with role, roles enforced |
 | 1. Core MVP | 3–8 | B: internal pilot regression cycle |
 | 2. Depth | 9–14 | C: beta with 3–5 external teams |
-| 3. Integrate and report | 15–19 | D: CI results in, Jira issue out |
+| 3. Integrate and report | 15–19 | D: CI results in, Azure DevOps bug out |
 | 4. AI and enterprise | 20–24 | E: GA |
+
+### Status (as of 2026-12-03)
+
+| Phase | Status |
+|---|---|
+| 0. Foundations | **Done.** Gate A passed on 2026-12-03: 55 API tests, plus browser checks of the full invite flow and of adding a member to a second project with a different role. |
+| 1. Core MVP | **In progress** (started 2026-12-03), in three slices: 1A repository and CSV import, 1B runs and execution, 1C dashboard, My Work and onboarding. |
+| 2–4 | Not started. Phase 2 starts only after Gate B. |
+
+**How Phase 0 differs from the steps below:**
+- It runs locally in Docker, because there is no Azure account yet: Postgres, Redis, Azurite (blob storage) and Mailpit (email). Moving to Azure means changing `.env` values only; see README.
+- Deferred to the phase that first needs them:
+  - Service Bus and the background worker: invite emails go out directly over SMTP. Comes with Phase 2 imports or Phase 3 webhooks.
+  - `cli/`: Phase 3.
+  - `infra/` Bicep and CI/CD: when an Azure account exists.
+
+**Carried into Phase 1 (small Phase 0 follow-ups):**
+1. Roles page: change it to the master–detail layout (role list beside the permission grid, Reset and Save), keep View always on, and decide whether to seed a third Manager role.
+2. Pending invites: allow adding or changing projects on an invite before it's accepted. Today the only way is to revoke it and invite again.
 
 ### Phase 0: Foundations (weeks 1–2)
 1. Pick the product name and set up the design system: tokens, table, form, drawer and modal components.
@@ -320,13 +348,15 @@ The plan has **five phases over 24 weeks**. Each phase ends at a gate with clear
 7. Add run locking and the delete-to-recycle-bin flow.
 8. Build the My Work page.
 9. Write tests for every rule in the Tricky behaviours checklist.
+10. Basic CSV import of test cases (column mapping, one-row-per-step layout, all-or-nothing), so the pilot team can bring in their spreadsheets. Moved from Phase 2 on 2026-12-03.
+11. Onboarding: three optional sign-up questions (current tool, automation framework, issue tracker) that drive a getting-started checklist.
 
 **Gate B (internal pilot):** our own QA team runs a real regression cycle in the product instead of spreadsheets.
 
 ### Phase 2: Depth (weeks 9–14)
 1. Custom fields (all 10 types) for cases, results and issues, with project scoping, required fields and reorder.
 2. Field sets and test case types.
-3. CSV import with a column-mapping wizard, and CSV export.
+3. CSV export, and the full import wizard: saved mappings, custom-field columns, import in the worker. Basic import ships in Phase 1.
 4. Test plans: create with up to 50 runs, the "ungrouped only" filter, overview stats, duplicate.
 5. Issue tracker: form, list, filters, side panel, status transitions with resolution comments, history tab, bulk delete.
 6. Issues from results: "Add Issue" on a failed or blocked result, plus an org setting to auto-create on Failed.
@@ -341,12 +371,12 @@ The plan has **five phases over 24 weeks**. Each phase ends at a gate with clear
 2. Webhooks: events, signed payloads, a Service Bus worker with retries, the attempt log, manual retry, auto-deactivate, email to admins on failure, the `issueIds` response.
 3. JUnit import endpoint plus the npm CLI `import-junit-xml`, with the rules JSON and email on completion.
 4. Playwright and Cypress reporters that wrap the CLI.
-5. Native Jira and Slack integrations; webhook recipe docs for GitHub, GitLab, Azure DevOps, Linear and Teams.
+5. Native Azure DevOps integration: a failed result creates a Bug work item, linked both ways. Slack too. Webhook recipe docs for Jira, GitHub, GitLab, Linear and Teams.
 6. Report builder: bar, line, pie, tabular, execution matrix, traceability matrix, failure rate, filters, saved reports.
 7. PDF run status report, rendered by a worker job.
 8. Global reports across projects.
 
-**Gate D:** a CI pipeline pushes Playwright results into a run, and a failed result creates a Jira issue through a webhook.
+**Gate D:** a CI pipeline pushes Playwright results into a run, and a failed result creates an Azure DevOps Bug.
 
 ### Phase 4: AI and enterprise (weeks 20–24)
 1. AI assistant: a LangGraph agent behind `/ai/chat`, tools mapped to API endpoints, run under the caller's permissions, routed through LiteLLM. Covers create cases, bulk modify, smart runs, and analysis with charts.
@@ -384,7 +414,7 @@ The plan has **five phases over 24 weeks**. Each phase ends at a gate with clear
 ### Open decisions
 - Product name and whether it is internal-only or sold.
 - Should a Failed result auto-create an issue by default, or only when a setting is on?
-- Native Jira integration in Phase 3, or webhook recipe only?
+- ~~Native Jira integration in Phase 3, or webhook recipe only?~~ Decided 2026-12-03: Azure DevOps is native (our team's tracker); Jira is a webhook recipe.
 - Single shared database with RLS, or a database per large tenant?
 - Pricing model: free tier limits and per-seat price.
 

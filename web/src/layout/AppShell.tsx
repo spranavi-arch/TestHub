@@ -6,6 +6,7 @@ import {
   ClipboardList,
   FolderKanban,
   LayoutDashboard,
+  ListChecks,
   LogOut,
   Monitor,
   Moon,
@@ -26,6 +27,7 @@ import { CreateProjectModal } from "../components/CreateProjectModal";
 import { Avatar } from "../components/ui/Badge";
 import { MenuContent, MenuItem, MenuLabel, MenuRoot, MenuSeparator, MenuTrigger } from "../components/ui/Menu";
 import { useToast } from "../components/ui/Toast";
+import { can } from "../lib/perms";
 import { applyTheme } from "../lib/theme";
 import { useCurrentProjectId } from "./currentProject";
 import { Logo } from "./Logo";
@@ -189,6 +191,11 @@ export function AppShell() {
             <SideLink to={`/projects/${current.id}`} icon={LayoutDashboard} end>
               Overview
             </SideLink>
+            {can(me, current.id, "test_case.view") && (
+              <SideLink to={`/projects/${current.id}/cases`} icon={ListChecks}>
+                Test Cases
+              </SideLink>
+            )}
           </nav>
         )}
 

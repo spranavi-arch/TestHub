@@ -10,7 +10,7 @@ from app.config import settings
 from app.core.security import get_redis
 from app.core.storage import ensure_storage
 from app.db import system_engine
-from app.routers import attachments, auth, invites, projects, roles, users
+from app.routers import attachments, auth, cases, imports, invites, projects, repository, roles, users
 
 logging.basicConfig(level=logging.INFO)
 logging.getLogger("azure").setLevel(logging.WARNING)  # the SDK logs every HTTP call at INFO
@@ -66,5 +66,8 @@ api.include_router(invites.public_router)
 api.include_router(users.router)
 api.include_router(roles.router)
 api.include_router(attachments.router)
+api.include_router(repository.router)
+api.include_router(cases.router)
+api.include_router(imports.router)
 api.add_api_route("/health", health, methods=["GET"], tags=["health"])
 app.include_router(api)
