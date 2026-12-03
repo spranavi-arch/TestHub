@@ -1,0 +1,187 @@
+import uuid
+from datetime import date, datetime
+from typing import Annotated, Literal
+
+from pydantic import AfterValidator, BaseModel, Field, StringConstraints, model_validator
+
+from app.schemas.attachments import AttachmentOut
+from app.schemas.common import ORMModel, _strip_nonempty
+from app.schemas.repository import Priority, Step
+
+RunName = Annotated[str, StringConstraints(max_length=200), AfterValidator(_strip_nonempty)]
+HexColor = Annotated[str, StringConstraints(pattern=r"^#[0-9a-fA-F]{6}$")]
+StatusName = Annotated[str, StringConstraints(max_length=40), AfterValidator(_strip_nonempty)]
+Minutes = Annotated[int, Field(ge=0, le=100_000)]
+Comment = Annotated[str, StringConstraints(max_length=100_000)]
+
+
+# ------------------------------------------------------------------ statuses and settings
+class StatusOut(ORMModel):
+    id: uuid.UUID
+    slot: int
+    system_key: str
+    name: str
+    color: str
+    is_final: bool
+    position: int
+
+
+class StatusEdit(BaseModel):
+    id: uuid.UUID
+    name: StatusName
+    color: HexColor
+
+
+class StatusesPut(BaseModel):
+    """Every status, in the wanted display order."""
+
+    statuses: list[StatusEdit] = Field(min_length=1, max_length=20)
+
+
+class OrgSettings(BaseModel):
+    default_estimate_minutes: Minutes | None = None
+
+
+# ------------------------------------------------------------------ runs
+class SelectionFilter(BaseModel):
+    suite_ids: list[uuid.UUID] = Field(default_factory=list, max_length=500)
+    section_ids: list[uuid.UUID] = Field(default_factory=list, max_length=2000)
+    type_ids: list[uuid.UUID] = Field(default_factory=list, max_length=50)
+    priorities: list[Priority] = Field(default_factory=list, max_length=4)
+
+
+class Selection(BaseModel):
+    mode: Literal["all", "filter", "manual"] = "all"
+    filter: SelectionFilter = Field(default_factory=SelectionFilter)
+    case_ids: list[uuid.UUID] = Field(default_factory=list, max_length=10_000)
+
+    @model_validator(mode="after")
+    def _check(self) -> "Selection":
+        if self.mode == "manual" and not self.case_ids:
+            raise ValueError("Choose at least one test case")
+        return self
+
+
+class RunCreate(BaseModel):
+    name: RunName
+    description: Annotated[str, StringConstraints(max_length=5000)] = ""
+    deadline: date | None = None
+    selection: Selection = Field(default_factory=Selection)
+    assignee_id: uuid.UUID | None = None  # assign every case to one person
+
+
+class RunUpdate(BaseModel):
+    name: RunName | None = None
+    description: Annotated[str, StringConstraints(max_length=5000)] | None = None
+    deadline: date | None = None
+
+
+class SelectionPreview(BaseModel):
+    count: int
+
+
+class StatusCount(BaseModel):
+    status_id: uuid.UUID
+    count: int
+
+
+class RunOut(BaseModel):
+    id: uuid.UUID
+    key: str
+    number: int
+    project_id: uuid.UUID
+    name: str
+    description: str
+    deadline: date | None
+    selection_mode: str
+    selection_filter: dict
+    is_locked: bool
+    locked_by_name: str | None
+    locked_at: datetime | None
+    created_by_name: str | None
+    created_at: datetime
+    total: int
+    completed: int  # cases whose current status is final (rule 7)
+    percent_complete: int
+    counts: list[StatusCount]
+    assignee_count: int
+
+
+class RunCaseOut(BaseModel):
+    id: uuid.UUID
+    case_id: uuid.UUID
+    key: str
+    title: str  # from the version being executed
+    suite_name: str
+    section_name: str
+    priority: Priority
+    type_name: str | None
+    estimate_minutes: int | None
+    assignee_id: uuid.UUID | None
+    assignee_name: str | None
+    status_id: uuid.UUID
+    last_result_at: datetime | None
+    version_no: int
+    latest_version_no: int
+    case_deleted: bool
+
+
+class RunCasePage(BaseModel):
+    items: list[RunCaseOut]
+    total: int
+
+
+class Assign(BaseModel):
+    run_case_ids: list[uuid.UUID] = Field(min_length=1, max_length=10_000)
+    assignee_id: uuid.UUID | None
+
+
+class AssigneeOut(BaseModel):
+    user_id: uuid.UUID
+    name: str
+    initials: str
+
+
+# ------------------------------------------------------------------ results
+class ResultIn(BaseModel):
+    status_id: uuid.UUID
+    comment: Comment = ""
+    time_spent_min: Minutes | None = None
+
+
+class ResultEdit(BaseModel):
+    status_id: uuid.UUID | None = None
+    comment: Comment | None = None
+    time_spent_min: Minutes | None = None
+
+
+class BulkResultIn(ResultIn):
+    run_case_ids: list[uuid.UUID] = Field(min_length=1, max_length=5000)
+
+
+class ResultOut(BaseModel):
+    id: uuid.UUID
+    run_case_id: uuid.UUID
+    status_id: uuid.UUID
+    comment: str
+    time_spent_min: int | None
+    created_by: uuid.UUID | None
+    created_by_name: str | None
+    created_at: datetime
+    updated_at: datetime
+    can_edit: bool
+    files: list[AttachmentOut] = []
+
+
+class RunCaseDetail(RunCaseOut):
+    run_id: uuid.UUID
+    run_key: str
+    run_name: str
+    run_locked: bool
+    preconditions: str
+    steps: list[Step]
+    results: list[ResultOut]
+
+
+class BulkResultOut(BaseModel):
+    count: int

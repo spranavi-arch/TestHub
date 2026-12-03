@@ -3,6 +3,7 @@ import clsx from "clsx";
 import {
   Briefcase,
   ChevronsUpDown,
+  CircleDot,
   ClipboardList,
   FolderKanban,
   LayoutDashboard,
@@ -10,8 +11,10 @@ import {
   LogOut,
   Monitor,
   Moon,
+  PlayCircle,
   Plus,
   Search,
+  Settings,
   ShieldCheck,
   Sun,
   UserRound,
@@ -25,14 +28,31 @@ import { keys, useMe } from "../api/hooks";
 import type { Me, Theme } from "../api/types";
 import { CreateProjectModal } from "../components/CreateProjectModal";
 import { Avatar } from "../components/ui/Badge";
-import { MenuContent, MenuItem, MenuLabel, MenuRoot, MenuSeparator, MenuTrigger } from "../components/ui/Menu";
+import {
+  MenuContent,
+  MenuItem,
+  MenuLabel,
+  MenuRoot,
+  MenuSeparator,
+  MenuTrigger,
+} from "../components/ui/Menu";
 import { useToast } from "../components/ui/Toast";
 import { can } from "../lib/perms";
 import { applyTheme } from "../lib/theme";
 import { useCurrentProjectId } from "./currentProject";
 import { Logo } from "./Logo";
 
-function SideLink({ to, icon: Icon, children, end }: { to: string; icon: typeof Users; children: ReactNode; end?: boolean }) {
+function SideLink({
+  to,
+  icon: Icon,
+  children,
+  end,
+}: {
+  to: string;
+  icon: typeof Users;
+  children: ReactNode;
+  end?: boolean;
+}) {
   return (
     <NavLink
       to={to}
@@ -40,7 +60,9 @@ function SideLink({ to, icon: Icon, children, end }: { to: string; icon: typeof 
       className={({ isActive }) =>
         clsx(
           "flex items-center gap-3 rounded-md px-3 py-2 text-sm transition-colors",
-          isActive ? "bg-sidebar-active text-white" : "text-sidebar-fg hover:bg-sidebar-hover",
+          isActive
+            ? "bg-sidebar-active text-white"
+            : "text-sidebar-fg hover:bg-sidebar-hover",
         )
       }
     >
@@ -51,7 +73,11 @@ function SideLink({ to, icon: Icon, children, end }: { to: string; icon: typeof 
 }
 
 function SectionLabel({ children }: { children: ReactNode }) {
-  return <p className="px-3 pt-5 pb-1.5 text-xs font-semibold tracking-wide text-sidebar-muted uppercase">{children}</p>;
+  return (
+    <p className="px-3 pt-5 pb-1.5 text-xs font-semibold tracking-wide text-sidebar-muted uppercase">
+      {children}
+    </p>
+  );
 }
 
 function ProjectSwitcher({ me }: { me: Me }) {
@@ -66,14 +92,20 @@ function ProjectSwitcher({ me }: { me: Me }) {
           {current ? current.number : <FolderKanban className="size-4" />}
         </span>
         <span className="min-w-0 flex-1">
-          <span className="block text-xs text-sidebar-muted">Current project</span>
-          <span className="block truncate text-sm font-semibold text-sidebar-fg">{current?.name ?? "None selected"}</span>
+          <span className="block text-xs text-sidebar-muted">
+            Current project
+          </span>
+          <span className="block truncate text-sm font-semibold text-sidebar-fg">
+            {current?.name ?? "None selected"}
+          </span>
         </span>
         <ChevronsUpDown className="size-4 text-sidebar-muted" />
       </MenuTrigger>
       <MenuContent align="start">
         <MenuLabel>Switch project</MenuLabel>
-        {me.projects.length === 0 && <p className="px-3 py-2 text-sm text-muted">No projects yet</p>}
+        {me.projects.length === 0 && (
+          <p className="px-3 py-2 text-sm text-muted">No projects yet</p>
+        )}
         {me.projects.map((p) => (
           <MenuItem
             key={p.id}
@@ -82,7 +114,9 @@ function ProjectSwitcher({ me }: { me: Me }) {
               navigate(`/projects/${p.id}`);
             }}
           >
-            <span className="w-6 text-right text-muted tabular-nums">{p.number}.</span>
+            <span className="w-6 text-right text-muted tabular-nums">
+              {p.number}.
+            </span>
             <span className="truncate">{p.name}</span>
           </MenuItem>
         ))}
@@ -113,7 +147,8 @@ function UserMenu({ me }: { me: Me }) {
   });
 
   const setTheme = useMutation({
-    mutationFn: (theme: Theme) => api("/me", { method: "PATCH", body: { theme } }),
+    mutationFn: (theme: Theme) =>
+      api("/me", { method: "PATCH", body: { theme } }),
     onMutate: (theme) => applyTheme(theme),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: keys.me }),
     onError: () => toast("Could not save your theme", "error"),
@@ -140,7 +175,9 @@ function UserMenu({ me }: { me: Me }) {
         {THEMES.map(({ value, label, icon: Icon }) => (
           <MenuItem key={value} onSelect={() => setTheme.mutate(value)}>
             <Icon className="size-4" /> {label}
-            {me.user.theme === value && <span className="ml-auto text-brand">✓</span>}
+            {me.user.theme === value && (
+              <span className="ml-auto text-brand">✓</span>
+            )}
           </MenuItem>
         ))}
         <MenuSeparator />
@@ -161,14 +198,19 @@ export function AppShell() {
 
   // Opening a project page makes it the current project.
   useEffect(() => {
-    if (projectId && projectId !== currentId && me?.projects.some((p) => p.id === projectId)) {
+    if (
+      projectId &&
+      projectId !== currentId &&
+      me?.projects.some((p) => p.id === projectId)
+    ) {
       setCurrentId(projectId);
     }
   }, [projectId, currentId, setCurrentId, me]);
 
   // Forget a current project the user can no longer see (deleted or access removed).
   useEffect(() => {
-    if (me && currentId && !me.projects.some((p) => p.id === currentId)) setCurrentId(null);
+    if (me && currentId && !me.projects.some((p) => p.id === currentId))
+      setCurrentId(null);
   }, [me, currentId, setCurrentId]);
 
   if (!me) return null;
@@ -196,6 +238,11 @@ export function AppShell() {
                 Test Cases
               </SideLink>
             )}
+            {can(me, current.id, "test_run.view") && (
+              <SideLink to={`/projects/${current.id}/runs`} icon={PlayCircle}>
+                Test Runs
+              </SideLink>
+            )}
           </nav>
         )}
 
@@ -213,6 +260,12 @@ export function AppShell() {
               </SideLink>
               <SideLink to="/admin/roles" icon={ShieldCheck}>
                 Roles
+              </SideLink>
+              <SideLink to="/admin/statuses" icon={CircleDot}>
+                Statuses
+              </SideLink>
+              <SideLink to="/admin/settings" icon={Settings}>
+                Settings
               </SideLink>
             </div>
           </>

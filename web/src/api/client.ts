@@ -22,10 +22,15 @@ function messageFrom(data: unknown, status: number): string {
       })
       .join("; ");
   }
-  return status >= 500 ? "Something went wrong on the server. Please try again." : `Request failed (${status})`;
+  return status >= 500
+    ? "Something went wrong on the server. Please try again."
+    : `Request failed (${status})`;
 }
 
-export async function api<T>(path: string, options: { method?: string; body?: unknown } = {}): Promise<T> {
+export async function api<T>(
+  path: string,
+  options: { method?: string; body?: unknown } = {},
+): Promise<T> {
   const hasBody = options.body !== undefined;
   const response = await fetch(`/api/v1${path}`, {
     method: options.method ?? "GET",
@@ -35,7 +40,12 @@ export async function api<T>(path: string, options: { method?: string; body?: un
   });
   if (response.status === 204) return undefined as T;
   const data = await response.json().catch(() => null);
-  if (!response.ok) throw new ApiError(response.status, messageFrom(data, response.status), data);
+  if (!response.ok)
+    throw new ApiError(
+      response.status,
+      messageFrom(data, response.status),
+      data,
+    );
   return data as T;
 }
 
@@ -47,8 +57,17 @@ export function errorText(error: unknown): string {
 
 /** multipart/form-data request (file uploads to the API, e.g. CSV import). */
 export async function apiForm<T>(path: string, form: FormData): Promise<T> {
-  const response = await fetch(`/api/v1${path}`, { method: "POST", credentials: "same-origin", body: form });
+  const response = await fetch(`/api/v1${path}`, {
+    method: "POST",
+    credentials: "same-origin",
+    body: form,
+  });
   const data = await response.json().catch(() => null);
-  if (!response.ok) throw new ApiError(response.status, messageFrom(data, response.status), data);
+  if (!response.ok)
+    throw new ApiError(
+      response.status,
+      messageFrom(data, response.status),
+      data,
+    );
   return data as T;
 }

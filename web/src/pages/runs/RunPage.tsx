@@ -1,0 +1,602 @@
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import clsx from "clsx";
+import {
+  ListFilter,
+  Lock,
+  MoreHorizontal,
+  Pencil,
+  Search,
+  Trash2,
+  Unlock,
+  UserRound,
+} from "lucide-react";
+import { useEffect, useState } from "react";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router";
+
+import { api, errorText } from "../../api/client";
+import {
+  keys,
+  useAssignees,
+  useMe,
+  useRun,
+  useRunCases,
+  useStatusMap,
+} from "../../api/hooks";
+import type { Run } from "../../api/types";
+import { Button } from "../../components/ui/Button";
+import { EmptyState } from "../../components/ui/EmptyState";
+import { Checkbox, Input, Select } from "../../components/ui/Input";
+import {
+  MenuContent,
+  MenuItem,
+  MenuRoot,
+  MenuSeparator,
+  MenuTrigger,
+} from "../../components/ui/Menu";
+import { Modal } from "../../components/ui/Modal";
+import { PageSpinner, Spinner } from "../../components/ui/Spinner";
+import { useToast } from "../../components/ui/Toast";
+import { formatDay } from "../../lib/format";
+import { can } from "../../lib/perms";
+import { RunCasePanel } from "./RunCasePanel";
+import { RunWizard, type WizardMode } from "./RunWizard";
+import { StatusBar, StatusCounts, StatusPill } from "./Status";
+
+export function RunPage() {
+  const { projectId = "", runId = "" } = useParams();
+  const { data: me } = useMe();
+  const runQuery = useRun(runId);
+  const run = runQuery.data;
+  const { list: statuses, byId } = useStatusMap();
+  const [params, setParams] = useSearchParams();
+  const openId = params.get("case");
+  const [statusFilter, setStatusFilter] = useState("");
+  const [assigneeFilter, setAssigneeFilter] = useState("");
+  const [mine, setMine] = useState(params.get("mine") === "1");
+  const [search, setSearch] = useState("");
+  const [q, setQ] = useState("");
+  const [checked, setChecked] = useState<Set<string>>(new Set());
+  const [wizard, setWizard] = useState<WizardMode | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const queryClient = useQueryClient();
+  const toast = useToast();
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    const t = setTimeout(() => setQ(search.trim()), 250);
+    return () => clearTimeout(t);
+  }, [search]);
+
+  const cases = useRunCases(runId, {
+    status_id: statusFilter ? [statusFilter] : undefined,
+    assignee_id: assigneeFilter || undefined,
+    mine,
+    q: q || undefined,
+  });
+  const items = cases.data?.items ?? [];
+
+  const refresh = () => {
+    queryClient.invalidateQueries({ queryKey: keys.run(runId) });
+    queryClient.invalidateQueries({ queryKey: keys.runCases(runId) });
+    queryClient.invalidateQueries({ queryKey: keys.runs(projectId) });
+    queryClient.invalidateQueries({ queryKey: ["run-cases"] });
+  };
+
+  const lock = useMutation({
+    mutationFn: (locked: boolean) =>
+      api<Run>(`/runs/${runId}/${locked ? "lock" : "unlock"}`, {
+        method: "POST",
+      }),
+    onSuccess: (r) => {
+      queryClient.setQueryData(keys.run(runId), r);
+      refresh();
+      toast(r.is_locked ? `${r.key} locked` : `${r.key} unlocked`);
+    },
+    onError: (e) => toast(errorText(e), "error"),
+  });
+  const remove = useMutation({
+    mutationFn: () => api(`/runs/${runId}`, { method: "DELETE" }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: keys.runs(projectId) });
+      toast(`${run?.key} deleted`);
+      navigate(`/projects/${projectId}/runs`);
+    },
+  });
+
+  if (!me) return null;
+  if (runQuery.isPending) return <PageSpinner />;
+  if (!run) {
+    return (
+      <EmptyState
+        icon={ListFilter}
+        title="This test run can't be shown"
+        text="It may have been deleted, or you may not have access."
+      />
+    );
+  }
+
+  const canEdit = can(me, projectId, "test_run.edit");
+  const canDelete = can(me, projectId, "test_run.delete");
+  const needToKnow = !can(me, projectId, "test_case.view");
+  const project = me.projects.find((p) => p.id === projectId);
+  const open = (id: string | null) =>
+    setParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        if (id) next.set("case", id);
+        else next.delete("case");
+        return next;
+      },
+      { replace: true },
+    );
+  const allChecked = items.length > 0 && items.every((c) => checked.has(c.id));
+
+  async function openSelection() {
+    const all = await api<{ items: { case_id: string }[] }>(
+      `/runs/${runId}/cases?limit=1000`,
+    );
+    setWizard({
+      kind: "selection",
+      run: run!,
+      caseIds: all.items.map((c) => c.case_id),
+    });
+  }
+
+  return (
+    <div className="-mx-6 -my-6 flex h-[calc(100%+3rem)] min-h-0">
+      <section className="flex min-w-0 flex-1 flex-col">
+        <div className="border-b border-border bg-surface px-5 py-4">
+          <nav className="mb-1 flex items-center gap-1.5 text-xs text-muted">
+            <Link
+              to={`/projects/${projectId}`}
+              className="hover:text-fg hover:underline"
+            >
+              {project?.name}
+            </Link>
+            <span aria-hidden>›</span>
+            <Link
+              to={`/projects/${projectId}/runs`}
+              className="hover:text-fg hover:underline"
+            >
+              Test runs
+            </Link>
+          </nav>
+          <div className="flex flex-wrap items-start gap-3">
+            <div className="mr-auto min-w-0">
+              <h1 className="text-xl font-semibold">
+                <span className="text-muted">{run.key}</span> {run.name}
+              </h1>
+              <p className="mt-0.5 text-xs text-muted">
+                {run.total} case{run.total === 1 ? "" : "s"}
+                {run.deadline ? ` · due ${formatDay(run.deadline)}` : ""}
+                {run.is_locked
+                  ? ` · locked by ${run.locked_by_name ?? "someone"}`
+                  : ""}
+              </p>
+            </div>
+            {canEdit && (
+              <Button
+                variant="secondary"
+                loading={lock.isPending}
+                onClick={() => lock.mutate(!run.is_locked)}
+              >
+                {run.is_locked ? (
+                  <Unlock className="size-4" />
+                ) : (
+                  <Lock className="size-4" />
+                )}
+                {run.is_locked ? "Unlock" : "Lock"}
+              </Button>
+            )}
+            {(canEdit || canDelete) && (
+              <MenuRoot>
+                <MenuTrigger asChild>
+                  <Button variant="secondary" aria-label="More actions">
+                    <MoreHorizontal className="size-4" />
+                  </Button>
+                </MenuTrigger>
+                <MenuContent>
+                  {canEdit && (
+                    <>
+                      <MenuItem
+                        onSelect={() => setWizard({ kind: "details", run })}
+                      >
+                        <Pencil className="size-4" /> Edit name, description,
+                        deadline
+                      </MenuItem>
+                      <MenuItem onSelect={() => void openSelection()}>
+                        <ListFilter className="size-4" /> Change selection
+                      </MenuItem>
+                    </>
+                  )}
+                  {canEdit && canDelete && <MenuSeparator />}
+                  {canDelete && (
+                    <MenuItem danger onSelect={() => setConfirmDelete(true)}>
+                      <Trash2 className="size-4" /> Delete test run
+                    </MenuItem>
+                  )}
+                </MenuContent>
+              </MenuRoot>
+            )}
+          </div>
+          <div className="mt-3 flex items-center gap-4">
+            <StatusBar run={run} byId={byId} className="h-2.5 flex-1" />
+            <span className="text-sm whitespace-nowrap">
+              <span className="font-semibold">{run.percent_complete}%</span>{" "}
+              <span className="text-muted">complete</span>
+            </span>
+          </div>
+          <div className="mt-2">
+            <StatusCounts run={run} byId={byId} />
+          </div>
+          {run.description && (
+            <p className="mt-2 text-sm whitespace-pre-line text-muted">
+              {run.description}
+            </p>
+          )}
+          {run.is_locked && (
+            <p className="mt-3 flex items-center gap-2 rounded-md bg-surface-2 px-3 py-2 text-sm">
+              <Lock className="size-4 text-muted" /> This run is locked:
+              results, assignments and the selection can't change until it's
+              unlocked.
+            </p>
+          )}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 border-b border-border px-5 py-2">
+          <div className="relative w-56">
+            <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted" />
+            <Input
+              aria-label="Search cases in this run"
+              className="h-9 pl-8"
+              placeholder="Search title or key"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+          </div>
+          <div className="w-36">
+            <Select
+              aria-label="Filter by status"
+              className="h-9"
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+            >
+              <option value="">Any status</option>
+              {statuses.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name}
+                </option>
+              ))}
+            </Select>
+          </div>
+          {!needToKnow && (
+            <>
+              <AssigneeSelect
+                projectId={projectId}
+                value={assigneeFilter}
+                onChange={setAssigneeFilter}
+              />
+              <label className="ml-1 flex items-center gap-2 text-sm">
+                <Checkbox
+                  checked={mine}
+                  onChange={(e) => setMine(e.target.checked)}
+                />{" "}
+                Assigned to me
+              </label>
+            </>
+          )}
+          <span className="ml-auto text-xs text-muted">
+            {cases.isFetching ? (
+              <Spinner className="size-3.5" />
+            ) : (
+              `${cases.data?.total ?? 0} shown`
+            )}
+          </span>
+        </div>
+        {needToKnow && (
+          <p className="border-b border-border bg-surface-2 px-5 py-2 text-xs text-muted">
+            Showing only the test cases assigned to you.
+          </p>
+        )}
+
+        {checked.size > 0 && !run.is_locked && (
+          <BulkBar
+            projectId={projectId}
+            runId={runId}
+            ids={[...checked]}
+            canAssign={canEdit}
+            onDone={() => setChecked(new Set())}
+            onChanged={refresh}
+          />
+        )}
+
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          {items.length === 0 && !cases.isPending ? (
+            <p className="p-8 text-center text-sm text-muted">
+              No test cases match.
+            </p>
+          ) : (
+            <table className="w-full text-sm">
+              <thead className="sticky top-0 z-[1] bg-surface-2 text-left text-xs text-muted">
+                <tr>
+                  <th className="w-10 px-3 py-2">
+                    <Checkbox
+                      aria-label="Select all shown"
+                      checked={allChecked}
+                      disabled={run.is_locked}
+                      onChange={() =>
+                        setChecked(
+                          allChecked
+                            ? new Set()
+                            : new Set(items.map((c) => c.id)),
+                        )
+                      }
+                    />
+                  </th>
+                  <th className="w-20 py-2 font-medium">Key</th>
+                  <th className="py-2 font-medium">Title</th>
+                  <th className="w-40 py-2 font-medium">Assignee</th>
+                  <th className="w-32 py-2 pr-4 font-medium">Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {items.map((c) => (
+                  <tr
+                    key={c.id}
+                    onClick={() => open(c.id)}
+                    className={clsx(
+                      "cursor-pointer border-t border-border hover:bg-surface-2",
+                      openId === c.id && "bg-brand-soft/60",
+                    )}
+                  >
+                    <td
+                      className="px-3 py-2"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <Checkbox
+                        aria-label={`Select ${c.key}`}
+                        disabled={run.is_locked}
+                        checked={checked.has(c.id)}
+                        onChange={() =>
+                          setChecked((s) => {
+                            const n = new Set(s);
+                            if (n.has(c.id)) n.delete(c.id);
+                            else n.add(c.id);
+                            return n;
+                          })
+                        }
+                      />
+                    </td>
+                    <td className="py-2 font-medium whitespace-nowrap text-muted">
+                      {c.key}
+                    </td>
+                    <td className="py-2 pr-3">
+                      <span className="line-clamp-1">{c.title}</span>
+                      <span className="text-xs text-muted">
+                        {c.suite_name} › {c.section_name}
+                        {c.version_no < c.latest_version_no
+                          ? ` · runs v${c.version_no} (case is now v${c.latest_version_no})`
+                          : ""}
+                      </span>
+                    </td>
+                    <td className="py-2 text-muted">
+                      {c.assignee_name ?? "—"}
+                    </td>
+                    <td className="py-2 pr-4">
+                      <StatusPill status={byId.get(c.status_id)} />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+      </section>
+
+      {openId && (
+        <aside className="w-[40rem] max-w-[50%] shrink-0 border-l border-border bg-surface">
+          <RunCasePanel
+            key={openId}
+            runCaseId={openId}
+            projectId={projectId}
+            onClose={() => open(null)}
+          />
+        </aside>
+      )}
+
+      {wizard && (
+        <RunWizard
+          projectId={projectId}
+          mode={wizard}
+          onClose={() => setWizard(null)}
+          onSaved={() => {
+            setWizard(null);
+            refresh();
+          }}
+        />
+      )}
+      <Modal
+        open={confirmDelete}
+        onOpenChange={setConfirmDelete}
+        title={`Delete ${run.key}?`}
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setConfirmDelete(false)}>
+              Cancel
+            </Button>
+            <Button
+              variant="danger"
+              loading={remove.isPending}
+              onClick={() => remove.mutate()}
+            >
+              Delete test run
+            </Button>
+          </>
+        }
+      >
+        {remove.error && (
+          <p className="mb-2 text-sm text-danger">{errorText(remove.error)}</p>
+        )}
+        <p className="text-sm">
+          The run and its results go to the recycle bin. Test cases aren't
+          affected.
+        </p>
+      </Modal>
+    </div>
+  );
+}
+
+function AssigneeSelect({
+  projectId,
+  value,
+  onChange,
+}: {
+  projectId: string;
+  value: string;
+  onChange: (v: string) => void;
+}) {
+  const { data = [] } = useAssignees(projectId);
+  return (
+    <div className="w-44">
+      <Select
+        aria-label="Filter by assignee"
+        className="h-9"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+      >
+        <option value="">Anyone</option>
+        <option value="none">Unassigned</option>
+        {data.map((a) => (
+          <option key={a.user_id} value={a.user_id}>
+            {a.name}
+          </option>
+        ))}
+      </Select>
+    </div>
+  );
+}
+
+function BulkBar({
+  projectId,
+  runId,
+  ids,
+  canAssign,
+  onDone,
+  onChanged,
+}: {
+  projectId: string;
+  runId: string;
+  ids: string[];
+  canAssign: boolean;
+  onDone: () => void;
+  onChanged: () => void;
+}) {
+  const { list: statuses } = useStatusMap();
+  const { data: people = [] } = useAssignees(projectId);
+  const toast = useToast();
+  const queryClient = useQueryClient();
+  const [assignee, setAssignee] = useState("");
+  const [statusId, setStatusId] = useState("");
+
+  const assign = useMutation({
+    mutationFn: () =>
+      api<{ count: number }>(`/runs/${runId}/assign`, {
+        method: "POST",
+        body: {
+          run_case_ids: ids,
+          assignee_id: assignee === "none" ? null : assignee,
+        },
+      }),
+    onSuccess: (r) => {
+      toast(
+        `${r.count} case${r.count === 1 ? "" : "s"} ${assignee === "none" ? "unassigned" : `assigned to ${people.find((p) => p.user_id === assignee)?.name}`}`,
+      );
+      setAssignee("");
+      onChanged();
+      onDone();
+    },
+    onError: (e) => toast(errorText(e), "error"),
+  });
+  const result = useMutation({
+    mutationFn: () =>
+      api<{ count: number }>(`/runs/${runId}/results/bulk`, {
+        method: "POST",
+        body: { run_case_ids: ids, status_id: statusId },
+      }),
+    onSuccess: (r) => {
+      toast(
+        `${statuses.find((s) => s.id === statusId)?.name} recorded for ${r.count} case${r.count === 1 ? "" : "s"}`,
+      );
+      setStatusId("");
+      onChanged();
+      queryClient.invalidateQueries({ queryKey: keys.cases(projectId) });
+      onDone();
+    },
+    onError: (e) => toast(errorText(e), "error"),
+  });
+
+  return (
+    <div className="flex flex-wrap items-center gap-3 border-b border-border bg-brand-soft/50 px-5 py-2 text-sm">
+      <span className="font-medium">{ids.length} selected</span>
+      {canAssign && (
+        <span className="flex items-center gap-1.5">
+          <UserRound className="size-4 text-muted" />
+          <Select
+            aria-label="Assign to"
+            className="h-8 w-44"
+            value={assignee}
+            onChange={(e) => setAssignee(e.target.value)}
+          >
+            <option value="">Assign to…</option>
+            <option value="none">Nobody</option>
+            {people.map((p) => (
+              <option key={p.user_id} value={p.user_id}>
+                {p.name}
+              </option>
+            ))}
+          </Select>
+          <Button
+            size="sm"
+            disabled={!assignee}
+            loading={assign.isPending}
+            onClick={() => assign.mutate()}
+          >
+            Assign
+          </Button>
+        </span>
+      )}
+      <span className="flex items-center gap-1.5">
+        <Select
+          aria-label="Set result"
+          className="h-8 w-40"
+          value={statusId}
+          onChange={(e) => setStatusId(e.target.value)}
+        >
+          <option value="">Set result…</option>
+          {statuses
+            .filter((s) => s.system_key !== "untested")
+            .map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.name}
+              </option>
+            ))}
+        </Select>
+        <Button
+          size="sm"
+          disabled={!statusId}
+          loading={result.isPending}
+          onClick={() => result.mutate()}
+        >
+          Record
+        </Button>
+      </span>
+      <button
+        type="button"
+        className="ml-auto text-muted hover:text-fg hover:underline"
+        onClick={onDone}
+      >
+        Clear selection
+      </button>
+    </div>
+  );
+}

@@ -10,7 +10,8 @@ from app.config import settings
 from app.core.permissions import check_project_permission
 from app.core.storage import download_url, upload_url
 from app.core.tenancy import get_current_user, get_db
-from app.models import Attachment, TestCase, User
+from app.core.runs import ensure_unlocked
+from app.models import Attachment, Result, RunCase, TestCase, TestRun, User
 from app.schemas.attachments import AttachmentCreate, AttachmentDownload, AttachmentOut, AttachmentUpload
 
 router = APIRouter(prefix="/attachments", tags=["attachments"])
@@ -22,8 +23,11 @@ OWNER_PERMISSIONS = {
     "project": ("project.edit", "project.view"),
     "case_image": ("test_case.edit", "test_case.view"),
     "case": ("test_case.edit", "test_case.view"),
+    # Files on a result. Anyone who can see runs can read them; only the result's author adds or
+    # removes them (rule 3), and not while the run is locked (rule 8).
+    "result": ("test_run.view", "test_run.view"),
 }
-MAX_FILES_PER_OWNER = {"case": 20}
+MAX_FILES_PER_OWNER = {"case": 20, "result": 10}
 
 
 async def _owner_project(db: AsyncSession, owner_type: str, owner_id: uuid.UUID) -> uuid.UUID:
@@ -38,7 +42,34 @@ async def _owner_project(db: AsyncSession, owner_type: str, owner_id: uuid.UUID)
     return owner_id
 
 
+async def _check_result(db: AsyncSession, user: User, result_id: uuid.UUID, write: bool) -> None:
+    row = (
+        await db.execute(
+            select(Result, RunCase, TestRun)
+            .join(RunCase, RunCase.id == Result.run_case_id)
+            .join(TestRun, TestRun.id == RunCase.run_id)
+            .where(Result.id == result_id, TestRun.deleted_at.is_(None))
+        )
+    ).first()
+    if row is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Result not found")
+    result, _, run = row
+    try:
+        await check_project_permission(db, user, run.project_id, "test_run.view")
+    except HTTPException as exc:
+        if exc.status_code == status.HTTP_404_NOT_FOUND:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Result not found") from None
+        raise
+    if write:
+        if result.created_by != user.id:
+            raise HTTPException(status.HTTP_403_FORBIDDEN, "Only the person who added a result can change its files")
+        ensure_unlocked(run)
+
+
 async def _check(db: AsyncSession, user: User, owner_type: str, owner_id: uuid.UUID, write: bool) -> None:
+    if owner_type == "result":
+        await _check_result(db, user, owner_id, write)
+        return
     write_perm, read_perm = OWNER_PERMISSIONS[owner_type]
     project_id = await _owner_project(db, owner_type, owner_id)
     await check_project_permission(db, user, project_id, write_perm if write else read_perm)
@@ -79,7 +110,7 @@ async def create_attachment(
             )
         )
         if count >= limit:
-            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"A test case can have at most {limit} files")
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"At most {limit} files can be attached here")
 
     attachment_id = uuid.uuid4()
     filename = _safe_filename(body.filename)
@@ -99,7 +130,7 @@ async def create_attachment(
 
 @router.get("", response_model=list[AttachmentOut])
 async def list_attachments(
-    owner_type: str = Query(pattern="^(case)$"),
+    owner_type: str = Query(pattern="^(case|result)$"),
     owner_id: uuid.UUID = Query(),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),

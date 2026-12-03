@@ -1,5 +1,5 @@
 import clsx from "clsx";
-import type { ComponentProps, InputHTMLAttributes } from "react";
+import type { ComponentProps } from "react";
 
 const base =
   "rounded-md border border-border bg-surface px-3 text-sm text-fg placeholder:text-muted " +
@@ -45,7 +45,7 @@ export function Select({
 export function Checkbox({
   className,
   ...rest
-}: Omit<InputHTMLAttributes<HTMLInputElement>, "type">) {
+}: Omit<ComponentProps<"input">, "type">) {
   return (
     <input
       type="checkbox"

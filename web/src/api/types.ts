@@ -157,6 +157,8 @@ export interface CaseSummary {
   position: number;
   version_no: number;
   updated_at: string;
+  /** Status ids of the latest results across runs, oldest first (up to 5). */
+  trend: string[];
 }
 
 export interface CaseDetail extends CaseSummary {
@@ -224,4 +226,107 @@ export interface AttachmentInfo {
   size: number;
   mime: string;
   created_at: string;
+}
+
+export interface ResultStatus {
+  id: string;
+  slot: number;
+  system_key: string;
+  name: string;
+  color: string;
+  is_final: boolean;
+  position: number;
+}
+
+export interface OrgSettings {
+  default_estimate_minutes: number | null;
+}
+
+export interface SelectionFilter {
+  suite_ids: string[];
+  section_ids: string[];
+  type_ids: string[];
+  priorities: Priority[];
+}
+
+export interface Selection {
+  mode: "all" | "filter" | "manual";
+  filter: SelectionFilter;
+  case_ids: string[];
+}
+
+export interface Run {
+  id: string;
+  key: string;
+  number: number;
+  project_id: string;
+  name: string;
+  description: string;
+  deadline: string | null;
+  selection_mode: Selection["mode"];
+  selection_filter: Partial<SelectionFilter>;
+  is_locked: boolean;
+  locked_by_name: string | null;
+  locked_at: string | null;
+  created_by_name: string | null;
+  created_at: string;
+  total: number;
+  completed: number;
+  percent_complete: number;
+  counts: { status_id: string; count: number }[];
+  assignee_count: number;
+}
+
+export interface RunCase {
+  id: string;
+  case_id: string;
+  key: string;
+  title: string;
+  suite_name: string;
+  section_name: string;
+  priority: Priority;
+  type_name: string | null;
+  estimate_minutes: number | null;
+  assignee_id: string | null;
+  assignee_name: string | null;
+  status_id: string;
+  last_result_at: string | null;
+  version_no: number;
+  latest_version_no: number;
+  case_deleted: boolean;
+}
+
+export interface RunCasePage {
+  items: RunCase[];
+  total: number;
+}
+
+export interface RunResult {
+  id: string;
+  run_case_id: string;
+  status_id: string;
+  comment: string;
+  time_spent_min: number | null;
+  created_by: string | null;
+  created_by_name: string | null;
+  created_at: string;
+  updated_at: string;
+  can_edit: boolean;
+  files: AttachmentInfo[];
+}
+
+export interface RunCaseDetail extends RunCase {
+  run_id: string;
+  run_key: string;
+  run_name: string;
+  run_locked: boolean;
+  preconditions: string;
+  steps: Step[];
+  results: RunResult[];
+}
+
+export interface Assignee {
+  user_id: string;
+  name: string;
+  initials: string;
 }

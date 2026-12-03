@@ -24,7 +24,7 @@ from app.core.keys import next_number
 from app.core.permissions import Access, load_for, require_access
 from app.core.richtext import clean_html
 from app.core.tenancy import get_current_user, get_db
-from app.models import Section, TestCase, TestCaseType, TestCaseVersion, TestSuite, User
+from app.models import Result, RunCase, Section, TestCase, TestCaseType, TestCaseVersion, TestRun, TestSuite, User
 from app.routers.repository import load_section
 from app.schemas.repository import (
     BulkResult,
@@ -170,7 +170,41 @@ async def list_cases(
             .limit(limit)
         )
     ).all()
-    return CasePage(items=[_out(c, s, t, access.project.key) for c, s, t in rows], total=total)
+    items = [_out(c, s, t, access.project.key) for c, s, t in rows]
+    trends = await case_trends(db, [i.id for i in items])
+    for item in items:
+        item.trend = trends.get(item.id, [])
+    return CasePage(items=items, total=total)
+
+
+TREND_LENGTH = 5
+
+
+async def case_trends(db: AsyncSession, case_ids: list[uuid.UUID]) -> dict[uuid.UUID, list[uuid.UUID]]:
+    """The statuses of each case's latest results across all live runs, oldest first."""
+    if not case_ids:
+        return {}
+    ranked = (
+        select(
+            RunCase.case_id.label("case_id"),
+            Result.status_id.label("status_id"),
+            Result.created_at.label("at"),
+            func.row_number()
+            .over(partition_by=RunCase.case_id, order_by=(Result.created_at.desc(), Result.id.desc()))
+            .label("n"),
+        )
+        .join(RunCase, RunCase.id == Result.run_case_id)
+        .join(TestRun, TestRun.id == RunCase.run_id)
+        .where(RunCase.case_id.in_(case_ids), TestRun.deleted_at.is_(None))
+        .subquery()
+    )
+    rows = await db.execute(
+        select(ranked.c.case_id, ranked.c.status_id).where(ranked.c.n <= TREND_LENGTH).order_by(ranked.c.case_id, ranked.c.at)
+    )
+    trends: dict[uuid.UUID, list[uuid.UUID]] = {}
+    for case_id, status_id in rows.all():
+        trends.setdefault(case_id, []).append(status_id)
+    return trends
 
 
 @router.post("/projects/{project_id}/cases", response_model=CaseDetail, status_code=status.HTTP_201_CREATED)

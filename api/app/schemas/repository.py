@@ -128,6 +128,7 @@ class CaseOut(BaseModel):
     position: int
     version_no: int
     updated_at: datetime
+    trend: list[uuid.UUID] = []  # status ids of the latest results across runs, oldest first (up to 5)
 
 
 class CaseDetail(CaseOut):

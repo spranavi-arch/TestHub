@@ -36,6 +36,7 @@ import {
   useCases,
   useCaseTypes,
   useMe,
+  useStatusMap,
   useSuites,
 } from "../../api/hooks";
 import type { CasePage, CaseSummary, Priority } from "../../api/types";
@@ -50,6 +51,7 @@ import { can } from "../../lib/perms";
 import { CaseDetailPane } from "./CaseDetailPane";
 import { CaseEditor } from "./CaseEditor";
 import { ImportModal } from "./ImportModal";
+import { TrendDots } from "../runs/Status";
 import { PRIORITIES, PriorityBadge } from "./Priority";
 import { SuiteTree, type Scope } from "./SuiteTree";
 
@@ -449,6 +451,7 @@ function CaseTable({
     reorder.mutate(next);
   }
 
+  const { byId: statusById } = useStatusMap();
   const allChecked = items.length > 0 && items.every((c) => checked.has(c.id));
   return (
     <DndContext
@@ -476,6 +479,7 @@ function CaseTable({
             <th className="py-2 font-medium">Title</th>
             <th className="w-24 py-2 font-medium">Priority</th>
             <th className="w-28 py-2 font-medium">Type</th>
+            <th className="w-24 py-2 font-medium">Trend</th>
             <th className="w-20 py-2 pr-4 text-right font-medium">Estimate</th>
           </tr>
         </thead>
@@ -529,6 +533,9 @@ function CaseTable({
                       <PriorityBadge priority={c.priority} />
                     </td>
                     <td className="py-2 text-muted">{c.type_name ?? ""}</td>
+                    <td className="py-2">
+                      <TrendDots trend={c.trend} byId={statusById} />
+                    </td>
                     <td className="py-2 pr-4 text-right text-muted tabular-nums">
                       {formatMinutes(c.estimate_minutes)}
                     </td>

@@ -3,6 +3,8 @@ import { createBrowserRouter, Navigate } from "react-router";
 import { AppShell } from "./layout/AppShell";
 import { RequireAuth } from "./layout/RequireAuth";
 import { AdminRoles } from "./pages/admin/Roles";
+import { AdminSettings } from "./pages/admin/Settings";
+import { AdminStatuses } from "./pages/admin/Statuses";
 import { AdminUsers } from "./pages/admin/Users";
 import { AcceptInvite } from "./pages/auth/AcceptInvite";
 import { Login } from "./pages/auth/Login";
@@ -12,6 +14,8 @@ import { Profile } from "./pages/Profile";
 import { TestCases } from "./pages/cases/TestCases";
 import { ProjectHome } from "./pages/project/ProjectHome";
 import { Projects } from "./pages/Projects";
+import { RunPage } from "./pages/runs/RunPage";
+import { TestRuns } from "./pages/runs/TestRuns";
 
 export const router = createBrowserRouter([
   { path: "/login", element: <Login /> },
@@ -30,8 +34,12 @@ export const router = createBrowserRouter([
       { path: "projects", element: <Projects /> },
       { path: "projects/:projectId", element: <ProjectHome /> },
       { path: "projects/:projectId/cases", element: <TestCases /> },
+      { path: "projects/:projectId/runs", element: <TestRuns /> },
+      { path: "projects/:projectId/runs/:runId", element: <RunPage /> },
       { path: "admin/users", element: <AdminUsers /> },
       { path: "admin/roles", element: <AdminRoles /> },
+      { path: "admin/statuses", element: <AdminStatuses /> },
+      { path: "admin/settings", element: <AdminSettings /> },
       { path: "profile", element: <Profile /> },
       { path: "*", element: <Navigate to="/projects" replace /> },
     ],

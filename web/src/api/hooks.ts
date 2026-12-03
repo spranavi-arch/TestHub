@@ -4,6 +4,12 @@ import { api } from "./client";
 import type {
   Activity,
   AttachmentInfo,
+  Assignee,
+  OrgSettings,
+  ResultStatus,
+  Run,
+  RunCaseDetail,
+  RunCasePage,
   AdminUser,
   CaseDetail,
   CasePage,
@@ -33,41 +39,91 @@ export const keys = {
   invites: ["admin", "invites"] as const,
   suites: (projectId: string) => ["projects", projectId, "suites"] as const,
   cases: (projectId: string) => ["projects", projectId, "cases"] as const,
-  caseList: (projectId: string, params: Record<string, unknown>) => ["projects", projectId, "cases", params] as const,
+  caseList: (projectId: string, params: Record<string, unknown>) =>
+    ["projects", projectId, "cases", params] as const,
   testCase: (id: string) => ["cases", id] as const,
   versions: (id: string) => ["cases", id, "versions"] as const,
   version: (id: string, n: number) => ["cases", id, "versions", n] as const,
   caseTypes: ["case-types"] as const,
-  attachments: (ownerType: string, ownerId: string) => ["attachments", ownerType, ownerId] as const,
+  attachments: (ownerType: string, ownerId: string) =>
+    ["attachments", ownerType, ownerId] as const,
+  statuses: ["result-statuses"] as const,
+  orgSettings: ["admin", "settings"] as const,
+  runs: (projectId: string) => ["projects", projectId, "runs"] as const,
+  run: (id: string) => ["runs", id] as const,
+  runCases: (id: string) => ["runs", id, "cases"] as const,
+  runCaseList: (id: string, params: Record<string, unknown>) =>
+    ["runs", id, "cases", params] as const,
+  runCase: (id: string) => ["run-cases", id] as const,
+  assignees: (projectId: string) =>
+    ["projects", projectId, "assignees"] as const,
 };
 
-export const useMe = () => useQuery({ queryKey: keys.me, queryFn: () => api<Me>("/me"), retry: false, staleTime: 30_000 });
+export const useMe = () =>
+  useQuery({
+    queryKey: keys.me,
+    queryFn: () => api<Me>("/me"),
+    retry: false,
+    staleTime: 30_000,
+  });
 
-export const useProjects = () => useQuery({ queryKey: keys.projects, queryFn: () => api<Project[]>("/projects") });
+export const useProjects = () =>
+  useQuery({
+    queryKey: keys.projects,
+    queryFn: () => api<Project[]>("/projects"),
+  });
 
 export const useProject = (id: string) =>
-  useQuery({ queryKey: keys.project(id), queryFn: () => api<Project>(`/projects/${id}`) });
+  useQuery({
+    queryKey: keys.project(id),
+    queryFn: () => api<Project>(`/projects/${id}`),
+  });
 
 export const useMembers = (id: string) =>
-  useQuery({ queryKey: keys.members(id), queryFn: () => api<Member[]>(`/projects/${id}/members`) });
+  useQuery({
+    queryKey: keys.members(id),
+    queryFn: () => api<Member[]>(`/projects/${id}/members`),
+  });
 
 export const useActivity = (id: string) =>
-  useQuery({ queryKey: keys.activity(id), queryFn: () => api<Activity[]>(`/projects/${id}/activity?limit=50`) });
+  useQuery({
+    queryKey: keys.activity(id),
+    queryFn: () => api<Activity[]>(`/projects/${id}/activity?limit=50`),
+  });
 
-export const useRoles = () => useQuery({ queryKey: keys.roles, queryFn: () => api<Role[]>("/roles") });
+export const useRoles = () =>
+  useQuery({ queryKey: keys.roles, queryFn: () => api<Role[]>("/roles") });
 
 export const usePermissionCatalog = () =>
-  useQuery({ queryKey: keys.permissions, queryFn: () => api<PermissionCatalog>("/permissions"), staleTime: Infinity });
+  useQuery({
+    queryKey: keys.permissions,
+    queryFn: () => api<PermissionCatalog>("/permissions"),
+    staleTime: Infinity,
+  });
 
-export const useDirectory = () => useQuery({ queryKey: keys.directory, queryFn: () => api<DirectoryUser[]>("/users") });
+export const useDirectory = () =>
+  useQuery({
+    queryKey: keys.directory,
+    queryFn: () => api<DirectoryUser[]>("/users"),
+  });
 
 export const useAdminUsers = () =>
-  useQuery({ queryKey: keys.adminUsers, queryFn: () => api<AdminUser[]>("/admin/users") });
+  useQuery({
+    queryKey: keys.adminUsers,
+    queryFn: () => api<AdminUser[]>("/admin/users"),
+  });
 
-export const useInvites = () => useQuery({ queryKey: keys.invites, queryFn: () => api<Invite[]>("/admin/invites") });
+export const useInvites = () =>
+  useQuery({
+    queryKey: keys.invites,
+    queryFn: () => api<Invite[]>("/admin/invites"),
+  });
 
 export const useSuites = (projectId: string) =>
-  useQuery({ queryKey: keys.suites(projectId), queryFn: () => api<Suite[]>(`/projects/${projectId}/suites`) });
+  useQuery({
+    queryKey: keys.suites(projectId),
+    queryFn: () => api<Suite[]>(`/projects/${projectId}/suites`),
+  });
 
 export interface CaseQuery {
   suite_id?: string;
@@ -78,7 +134,9 @@ export interface CaseQuery {
   offset?: number;
 }
 
-export function caseQueryString(params: CaseQuery & { limit?: number }): string {
+export function caseQueryString(
+  params: CaseQuery & { limit?: number },
+): string {
   const search = new URLSearchParams();
   for (const [k, v] of Object.entries(params)) {
     if (v === undefined || v === "" || v === null) continue;
@@ -92,12 +150,19 @@ export function caseQueryString(params: CaseQuery & { limit?: number }): string 
 export const useCases = (projectId: string, params: CaseQuery) =>
   useQuery({
     queryKey: keys.caseList(projectId, params as Record<string, unknown>),
-    queryFn: () => api<CasePage>(`/projects/${projectId}/cases${caseQueryString({ ...params, limit: 200 })}`),
+    queryFn: () =>
+      api<CasePage>(
+        `/projects/${projectId}/cases${caseQueryString({ ...params, limit: 200 })}`,
+      ),
     placeholderData: keepPreviousData,
   });
 
 export const useCase = (id: string | null) =>
-  useQuery({ queryKey: keys.testCase(id ?? ""), queryFn: () => api<CaseDetail>(`/cases/${id}`), enabled: !!id });
+  useQuery({
+    queryKey: keys.testCase(id ?? ""),
+    queryFn: () => api<CaseDetail>(`/cases/${id}`),
+    enabled: !!id,
+  });
 
 export const useVersions = (id: string | null) =>
   useQuery({
@@ -115,11 +180,97 @@ export const useVersion = (id: string, n: number | null) =>
   });
 
 export const useCaseTypes = () =>
-  useQuery({ queryKey: keys.caseTypes, queryFn: () => api<CaseType[]>("/case-types"), staleTime: 5 * 60_000 });
+  useQuery({
+    queryKey: keys.caseTypes,
+    queryFn: () => api<CaseType[]>("/case-types"),
+    staleTime: 5 * 60_000,
+  });
 
 export const useAttachments = (ownerType: string, ownerId: string | null) =>
   useQuery({
     queryKey: keys.attachments(ownerType, ownerId ?? ""),
-    queryFn: () => api<AttachmentInfo[]>(`/attachments?owner_type=${ownerType}&owner_id=${ownerId}`),
+    queryFn: () =>
+      api<AttachmentInfo[]>(
+        `/attachments?owner_type=${ownerType}&owner_id=${ownerId}`,
+      ),
     enabled: !!ownerId,
+  });
+
+export const useStatuses = () =>
+  useQuery({
+    queryKey: keys.statuses,
+    queryFn: () => api<ResultStatus[]>("/result-statuses"),
+    staleTime: 60_000,
+  });
+
+/** Status lookup by id, plus the ordered list. */
+export function useStatusMap() {
+  const { data = [] } = useStatuses();
+  return { list: data, byId: new Map(data.map((s) => [s.id, s])) };
+}
+
+export const useOrgSettings = () =>
+  useQuery({
+    queryKey: keys.orgSettings,
+    queryFn: () => api<OrgSettings>("/admin/settings"),
+  });
+
+export const useRuns = (projectId: string) =>
+  useQuery({
+    queryKey: keys.runs(projectId),
+    queryFn: () => api<Run[]>(`/projects/${projectId}/runs`),
+  });
+
+export const useRun = (id: string) =>
+  useQuery({ queryKey: keys.run(id), queryFn: () => api<Run>(`/runs/${id}`) });
+
+export interface RunCaseQuery {
+  status_id?: string[];
+  assignee_id?: string;
+  mine?: boolean;
+  q?: string;
+}
+
+export function useRunCases(runId: string, params: RunCaseQuery) {
+  const search = new URLSearchParams();
+  for (const s of params.status_id ?? []) search.append("status_id", s);
+  if (params.assignee_id) search.set("assignee_id", params.assignee_id);
+  if (params.mine) search.set("mine", "true");
+  if (params.q) search.set("q", params.q);
+  search.set("limit", "1000");
+  return useQuery({
+    queryKey: keys.runCaseList(runId, { ...params }),
+    queryFn: () => api<RunCasePage>(`/runs/${runId}/cases?${search}`),
+    placeholderData: keepPreviousData,
+  });
+}
+
+export const useRunCase = (id: string | null) =>
+  useQuery({
+    queryKey: keys.runCase(id ?? ""),
+    queryFn: () => api<RunCaseDetail>(`/run-cases/${id}`),
+    enabled: !!id,
+  });
+
+export const useAssignees = (projectId: string) =>
+  useQuery({
+    queryKey: keys.assignees(projectId),
+    queryFn: () => api<Assignee[]>(`/projects/${projectId}/assignees`),
+  });
+
+/** Every live case in a project (paged 500 at a time), for pickers such as a run's manual selection. */
+export const useAllCases = (projectId: string, enabled = true) =>
+  useQuery({
+    queryKey: [...keys.cases(projectId), "all"],
+    enabled,
+    queryFn: async () => {
+      const all: CasePage["items"] = [];
+      for (let offset = 0; ; offset += 500) {
+        const page = await api<CasePage>(
+          `/projects/${projectId}/cases?limit=500&offset=${offset}`,
+        );
+        all.push(...page.items);
+        if (all.length >= page.total || page.items.length === 0) return all;
+      }
+    },
   });

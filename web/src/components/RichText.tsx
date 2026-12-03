@@ -35,6 +35,8 @@ interface Props {
   placeholder?: string;
   compact?: boolean;
   label?: string;
+  /** Set false where pasted images can't be stored (e.g. result comments; attach files instead). */
+  allowImages?: boolean;
 }
 
 function ToolButton({
@@ -71,7 +73,7 @@ function Toolbar({
   onPickImage,
 }: {
   editor: Editor;
-  onPickImage: () => void;
+  onPickImage?: () => void;
 }) {
   const state = useEditorState({
     editor,
@@ -174,9 +176,11 @@ function Toolbar({
       >
         <Table2 className="size-4" />
       </ToolButton>
-      <ToolButton label="Insert image" onClick={onPickImage}>
-        <ImagePlus className="size-4" />
-      </ToolButton>
+      {onPickImage && (
+        <ToolButton label="Insert image" onClick={onPickImage}>
+          <ImagePlus className="size-4" />
+        </ToolButton>
+      )}
     </div>
   );
 }
@@ -189,6 +193,7 @@ export function RichTextEditor({
   placeholder,
   compact,
   label,
+  allowImages = true,
 }: Props) {
   const toast = useToast();
   const fileInput = useRef<HTMLInputElement>(null);
@@ -197,6 +202,13 @@ export function RichTextEditor({
   async function insertImages(files: File[]) {
     const editor = editorRef.current;
     if (!editor) return;
+    if (!allowImages) {
+      toast(
+        "Images can't be pasted here. Attach them as files instead.",
+        "error",
+      );
+      return;
+    }
     for (const file of files) {
       try {
         const id = await uploadAttachment("case_image", projectId, file);
@@ -271,7 +283,9 @@ export function RichTextEditor({
       {editor && (
         <Toolbar
           editor={editor}
-          onPickImage={() => fileInput.current?.click()}
+          onPickImage={
+            allowImages ? () => fileInput.current?.click() : undefined
+          }
         />
       )}
       <EditorContent editor={editor} />

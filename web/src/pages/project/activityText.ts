@@ -1,8 +1,15 @@
 import type { Activity } from "../../api/types";
 
-const FIELD_LABELS: Record<string, string> = { name: "name", key: "key", description: "description" };
+const FIELD_LABELS: Record<string, string> = {
+  name: "name",
+  key: "key",
+  description: "description",
+};
 
-const count = (n: unknown, noun: string) => (typeof n === "number" && n > 0 ? ` and ${n} ${noun}${n === 1 ? "" : "s"}` : "");
+const count = (n: unknown, noun: string) =>
+  typeof n === "number" && n > 0
+    ? ` and ${n} ${noun}${n === 1 ? "" : "s"}`
+    : "";
 
 /** Plain-language sentence for an activity event, without the actor's name. */
 export function describeActivity(a: Activity): string {
@@ -32,13 +39,17 @@ export function describeActivity(a: Activity): string {
     case "suite.created":
       return `created suite ${str(d.name)}`;
     case "suite.updated":
-      return d.name ? `renamed a suite to ${str((d.name as { to?: string }).to)}` : "updated a suite";
+      return d.name
+        ? `renamed a suite to ${str((d.name as { to?: string }).to)}`
+        : "updated a suite";
     case "suite.deleted":
       return `deleted suite ${str(d.name)}${count(d.cases, "test case")}`;
     case "section.created":
       return `added section ${str(d.name)} to ${str(d.suite)}`;
     case "section.updated":
-      return d.name ? `renamed a section to ${str((d.name as { to?: string }).to)}` : "updated a section";
+      return d.name
+        ? `renamed a section to ${str((d.name as { to?: string }).to)}`
+        : "updated a section";
     case "section.deleted":
       return `deleted section ${str(d.name)}${count(d.cases, "test case")}`;
     case "case.created":
@@ -57,6 +68,28 @@ export function describeActivity(a: Activity): string {
       return `updated ${d.count} test cases`;
     case "cases.deleted":
       return `deleted ${d.count} test cases`;
+    case "run.created":
+      return `created test run ${str(d.name)} with ${d.cases} test cases`;
+    case "run.updated":
+      return `edited test run ${str(d.name)}`;
+    case "run.deleted":
+      return `deleted test run ${str(d.name)}`;
+    case "run.locked":
+      return `locked test run ${str(d.name)}`;
+    case "run.unlocked":
+      return `unlocked test run ${str(d.name)}`;
+    case "run.selection_changed": {
+      const parts = [
+        d.added ? `added ${d.added}` : "",
+        d.removed ? `removed ${d.removed}` : "",
+        d.updated ? `updated ${d.updated} to the latest version` : "",
+      ].filter(Boolean);
+      return `changed the selection of ${str(d.name)}${parts.length ? ` (${parts.join(", ")})` : ""}`;
+    }
+    case "run.assigned":
+      return d.assignee
+        ? `assigned ${d.count} test case${d.count === 1 ? "" : "s"} in ${str(d.name)} to ${str(d.assignee)}`
+        : `unassigned ${d.count} test case${d.count === 1 ? "" : "s"} in ${str(d.name)}`;
     default:
       return a.action;
   }
