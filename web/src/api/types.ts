@@ -330,3 +330,88 @@ export interface Assignee {
   name: string;
   initials: string;
 }
+
+export interface BurndownPoint {
+  date: string;
+  remaining: number | null;
+  ideal: number | null;
+}
+
+export interface WorkloadRow {
+  user_id: string | null;
+  name: string;
+  cases: number;
+  completed: number;
+  estimate_minutes: number;
+  time_spent_minutes: number | null;
+}
+
+export interface RunDashboard {
+  run: Run;
+  burndown: BurndownPoint[];
+  workload: WorkloadRow[];
+  total_estimate_minutes: number;
+  total_time_spent_minutes: number | null;
+  can_see_everyones_time: boolean;
+}
+
+export interface MyRun {
+  id: string;
+  key: string;
+  name: string;
+  project_id: string;
+  project_name: string;
+  deadline: string | null;
+  my_total: number;
+  my_completed: number;
+}
+
+export interface MyQueueItem {
+  run_case_id: string;
+  run_id: string;
+  run_key: string;
+  run_name: string;
+  project_id: string;
+  key: string;
+  title: string;
+  priority: Priority;
+  status_id: string;
+  deadline: string | null;
+}
+
+export interface MyWork {
+  runs: MyRun[];
+  queue: MyQueueItem[];
+}
+
+export type CurrentTool =
+  "spreadsheets" | "testrail" | "tuskr" | "other" | "none";
+export type Automation =
+  "playwright" | "cypress" | "selenium" | "other" | "none";
+export type Tracker = "azure_devops" | "jira" | "github" | "other" | "none";
+
+export interface ChecklistItem {
+  key:
+    | "create_project"
+    | "invite_team"
+    | "import_cases"
+    | "first_run"
+    | "connect_automation"
+    | "connect_tracker";
+  done: boolean;
+  coming_soon: boolean;
+}
+
+export interface Onboarding {
+  current_tool: CurrentTool | null;
+  automation: Automation | null;
+  tracker: Tracker | null;
+  answered: boolean;
+  dismissed: boolean;
+  checklist: ChecklistItem[];
+}
+
+export type OnboardingAnswers = Pick<
+  Onboarding,
+  "current_tool" | "automation" | "tracker"
+>;

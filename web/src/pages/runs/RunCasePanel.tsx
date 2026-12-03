@@ -46,6 +46,7 @@ export function RunCasePanel({ runCaseId, projectId, onClose }: Props) {
     queryClient.invalidateQueries({ queryKey: keys.run(detail.run_id) });
     queryClient.invalidateQueries({ queryKey: keys.runs(projectId) });
     queryClient.invalidateQueries({ queryKey: keys.cases(projectId) });
+    queryClient.invalidateQueries({ queryKey: keys.myWork });
   }
 
   if (isPending) {

@@ -1,9 +1,16 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Copy, MailPlus, Plus, X } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 
 import { api, errorText } from "../../api/client";
-import { keys, useAdminUsers, useInvites, useMe, useProjects, useRoles } from "../../api/hooks";
+import {
+  keys,
+  useAdminUsers,
+  useInvites,
+  useMe,
+  useProjects,
+  useRoles,
+} from "../../api/hooks";
 import type { AdminUser, Invite } from "../../api/types";
 import { Avatar, Badge } from "../../components/ui/Badge";
 import { Button } from "../../components/ui/Button";
@@ -18,7 +25,16 @@ import { PageHeader } from "../PageHeader";
 
 type ProjectRoleRow = { project_id: string; role_id: string };
 
-function InviteModal({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
+function InviteModal({
+  open,
+  onOpenChange,
+  invite,
+}: {
+  open: boolean;
+  onOpenChange: (o: boolean) => void;
+  /** Set to change a pending invitation instead of sending a new one. */
+  invite?: Invite | null;
+}) {
   const projects = useProjects();
   const roles = useRoles();
   const queryClient = useQueryClient();
@@ -27,20 +43,48 @@ function InviteModal({ open, onOpenChange }: { open: boolean; onOpenChange: (o: 
   const [isAdmin, setIsAdmin] = useState(false);
   const [rows, setRows] = useState<ProjectRoleRow[]>([]);
   const [lastLink, setLastLink] = useState<string | null>(null);
+  const editing = !!invite;
 
-  const defaultRole = roles.data?.find((r) => r.name === "Tester")?.id ?? roles.data?.[0]?.id ?? "";
-  const unusedProjects = (projects.data ?? []).filter((p) => !rows.some((r) => r.project_id === p.id));
+  useEffect(() => {
+    if (open && invite) {
+      setEmail(invite.email);
+      setIsAdmin(invite.is_admin);
+      setRows(invite.project_roles.map((r) => ({ ...r })));
+    }
+  }, [open, invite]);
+
+  const defaultRole =
+    roles.data?.find((r) => r.name === "Tester")?.id ??
+    roles.data?.[0]?.id ??
+    "";
+  const unusedProjects = (projects.data ?? []).filter(
+    (p) => !rows.some((r) => r.project_id === p.id),
+  );
 
   const send = useMutation({
     mutationFn: () =>
-      api<Invite>("/admin/invites", { method: "POST", body: { email, is_admin: isAdmin, project_roles: rows } }),
+      editing
+        ? api<Invite>(`/admin/invites/${invite!.id}`, {
+            method: "PATCH",
+            body: { is_admin: isAdmin, project_roles: rows },
+          })
+        : api<Invite>("/admin/invites", {
+            method: "POST",
+            body: { email, is_admin: isAdmin, project_roles: rows },
+          }),
     onSuccess: (invite) => {
       queryClient.invalidateQueries({ queryKey: keys.invites });
-      if (invite.email_sent) {
+      if (editing) {
+        toast(`Invitation for ${invite.email} updated`);
+        close(false);
+      } else if (invite.email_sent) {
         toast(`Invitation sent to ${invite.email}`);
         close(false);
       } else {
-        toast("The email could not be sent. Copy the link below and share it instead.", "error");
+        toast(
+          "The email could not be sent. Copy the link below and share it instead.",
+          "error",
+        );
         setLastLink(invite.invite_url);
       }
     },
@@ -66,8 +110,12 @@ function InviteModal({ open, onOpenChange }: { open: boolean; onOpenChange: (o: 
     <Modal
       open={open}
       onOpenChange={close}
-      title="Invite a teammate"
-      description="They get an email with a link to set their name and password."
+      title={editing ? "Edit invitation" : "Invite a teammate"}
+      description={
+        editing
+          ? "Change what this person gets when they accept. Their link stays the same, so no new email is sent."
+          : "They get an email with a link to set their name and password."
+      }
       wide
       footer={
         <>
@@ -75,7 +123,13 @@ function InviteModal({ open, onOpenChange }: { open: boolean; onOpenChange: (o: 
             Close
           </Button>
           <Button type="submit" form="invite-form" loading={send.isPending}>
-            <MailPlus className="size-4" /> Send invitation
+            {editing ? (
+              "Save changes"
+            ) : (
+              <>
+                <MailPlus className="size-4" /> Send invitation
+              </>
+            )}
           </Button>
         </>
       }
@@ -85,25 +139,47 @@ function InviteModal({ open, onOpenChange }: { open: boolean; onOpenChange: (o: 
         {lastLink && (
           <div className="flex items-center gap-2 rounded-md border border-border bg-surface-2 p-2 text-xs">
             <code className="flex-1 truncate">{lastLink}</code>
-            <Button size="sm" variant="secondary" onClick={() => navigator.clipboard.writeText(lastLink)}>
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() => navigator.clipboard.writeText(lastLink)}
+            >
               <Copy className="size-3.5" /> Copy
             </Button>
           </div>
         )}
         <Field label="Email" htmlFor="invite-email">
-          <Input id="invite-email" type="email" required autoFocus value={email} onChange={(e) => setEmail(e.target.value)} />
+          <Input
+            id="invite-email"
+            type="email"
+            required
+            autoFocus={!editing}
+            readOnly={editing}
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+          />
         </Field>
         <label className="flex items-start gap-3 text-sm">
-          <Checkbox checked={isAdmin} onChange={(e) => setIsAdmin(e.target.checked)} className="mt-0.5" />
+          <Checkbox
+            checked={isAdmin}
+            onChange={(e) => setIsAdmin(e.target.checked)}
+            className="mt-0.5"
+          />
           <span>
             <span className="font-medium">Administrator</span>
-            <span className="block text-xs text-muted">Full access to every project, plus users, roles and settings.</span>
+            <span className="block text-xs text-muted">
+              Full access to every project, plus users, roles and settings.
+            </span>
           </span>
         </label>
 
         <div>
           <p className="mb-2 text-sm font-medium">Project access</p>
-          {rows.length === 0 && <p className="mb-2 text-xs text-muted">Not added to any project yet.</p>}
+          {rows.length === 0 && (
+            <p className="mb-2 text-xs text-muted">
+              Not added to any project yet.
+            </p>
+          )}
           <div className="space-y-2">
             {rows.map((row, i) => (
               <div key={row.project_id} className="flex gap-2">
@@ -111,10 +187,20 @@ function InviteModal({ open, onOpenChange }: { open: boolean; onOpenChange: (o: 
                   aria-label="Project"
                   className="flex-1"
                   value={row.project_id}
-                  onChange={(e) => setRows(rows.map((r, j) => (j === i ? { ...r, project_id: e.target.value } : r)))}
+                  onChange={(e) =>
+                    setRows(
+                      rows.map((r, j) =>
+                        j === i ? { ...r, project_id: e.target.value } : r,
+                      ),
+                    )
+                  }
                 >
                   {(projects.data ?? [])
-                    .filter((p) => p.id === row.project_id || !rows.some((r) => r.project_id === p.id))
+                    .filter(
+                      (p) =>
+                        p.id === row.project_id ||
+                        !rows.some((r) => r.project_id === p.id),
+                    )
                     .map((p) => (
                       <option key={p.id} value={p.id}>
                         {p.number}. {p.name}
@@ -125,7 +211,13 @@ function InviteModal({ open, onOpenChange }: { open: boolean; onOpenChange: (o: 
                   aria-label="Role"
                   className="w-40"
                   value={row.role_id}
-                  onChange={(e) => setRows(rows.map((r, j) => (j === i ? { ...r, role_id: e.target.value } : r)))}
+                  onChange={(e) =>
+                    setRows(
+                      rows.map((r, j) =>
+                        j === i ? { ...r, role_id: e.target.value } : r,
+                      ),
+                    )
+                  }
                 >
                   {roles.data?.map((r) => (
                     <option key={r.id} value={r.id}>
@@ -149,7 +241,12 @@ function InviteModal({ open, onOpenChange }: { open: boolean; onOpenChange: (o: 
             variant="secondary"
             className="mt-2"
             disabled={unusedProjects.length === 0 || !defaultRole}
-            onClick={() => setRows([...rows, { project_id: unusedProjects[0].id, role_id: defaultRole }])}
+            onClick={() =>
+              setRows([
+                ...rows,
+                { project_id: unusedProjects[0].id, role_id: defaultRole },
+              ])
+            }
           >
             <Plus className="size-3.5" /> Add project
           </Button>
@@ -166,10 +263,16 @@ export function AdminUsers() {
   const queryClient = useQueryClient();
   const toast = useToast();
   const [inviteOpen, setInviteOpen] = useState(false);
+  const [editingInvite, setEditingInvite] = useState<Invite | null>(null);
 
   const update = useMutation({
-    mutationFn: ({ id, body }: { id: string; body: Partial<Pick<AdminUser, "is_admin" | "is_active">> }) =>
-      api<AdminUser>(`/admin/users/${id}`, { method: "PATCH", body }),
+    mutationFn: ({
+      id,
+      body,
+    }: {
+      id: string;
+      body: Partial<Pick<AdminUser, "is_admin" | "is_active">>;
+    }) => api<AdminUser>(`/admin/users/${id}`, { method: "PATCH", body }),
     onSuccess: (u) => {
       queryClient.invalidateQueries({ queryKey: keys.adminUsers });
       queryClient.invalidateQueries({ queryKey: keys.directory });
@@ -179,7 +282,8 @@ export function AdminUsers() {
   });
 
   const revoke = useMutation({
-    mutationFn: (id: string) => api(`/admin/invites/${id}`, { method: "DELETE" }),
+    mutationFn: (id: string) =>
+      api(`/admin/invites/${id}`, { method: "DELETE" }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: keys.invites });
       toast("Invitation revoked");
@@ -224,26 +328,57 @@ export function AdminUsers() {
                       <Avatar initials={u.initials} />
                       <div>
                         <p className="font-medium">
-                          {u.name} {self && <span className="text-xs text-muted">(you)</span>}
+                          {u.name}{" "}
+                          {self && (
+                            <span className="text-xs text-muted">(you)</span>
+                          )}
                         </p>
                         <p className="text-xs text-muted">{u.email}</p>
                       </div>
                     </div>
                   </TD>
-                  <TD>{u.is_admin ? <Badge tone="brand">Administrator</Badge> : <Badge>Member</Badge>}</TD>
-                  <TD>{u.is_active ? <Badge tone="brand">Active</Badge> : <Badge tone="danger">Deactivated</Badge>}</TD>
-                  <TD className="text-muted">{formatDate(u.created_at, me?.user.timezone)}</TD>
+                  <TD>
+                    {u.is_admin ? (
+                      <Badge tone="brand">Administrator</Badge>
+                    ) : (
+                      <Badge>Member</Badge>
+                    )}
+                  </TD>
+                  <TD>
+                    {u.is_active ? (
+                      <Badge tone="brand">Active</Badge>
+                    ) : (
+                      <Badge tone="danger">Deactivated</Badge>
+                    )}
+                  </TD>
+                  <TD className="text-muted">
+                    {formatDate(u.created_at, me?.user.timezone)}
+                  </TD>
                   <TD className="text-right">
                     {!self && (
                       <div className="flex justify-end gap-2">
-                        <Button size="sm" variant="secondary" onClick={() => update.mutate({ id: u.id, body: { is_admin: !u.is_admin } })}>
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          onClick={() =>
+                            update.mutate({
+                              id: u.id,
+                              body: { is_admin: !u.is_admin },
+                            })
+                          }
+                        >
                           {u.is_admin ? "Remove admin" : "Make admin"}
                         </Button>
                         <Button
                           size="sm"
                           variant={u.is_active ? "ghost" : "secondary"}
                           className={u.is_active ? "text-danger" : undefined}
-                          onClick={() => update.mutate({ id: u.id, body: { is_active: !u.is_active } })}
+                          onClick={() =>
+                            update.mutate({
+                              id: u.id,
+                              body: { is_active: !u.is_active },
+                            })
+                          }
                         >
                           {u.is_active ? "Deactivate" : "Reactivate"}
                         </Button>
@@ -274,13 +409,35 @@ export function AdminUsers() {
               {invites.data.map((i) => (
                 <TR key={i.id}>
                   <TD className="font-medium">{i.email}</TD>
-                  <TD>{i.is_admin ? <Badge tone="brand">Administrator</Badge> : <Badge>Member</Badge>}</TD>
+                  <TD>
+                    {i.is_admin ? (
+                      <Badge tone="brand">Administrator</Badge>
+                    ) : (
+                      <Badge>Member</Badge>
+                    )}
+                  </TD>
                   <TD className="tabular-nums">{i.project_roles.length}</TD>
-                  <TD className="text-muted">{formatDate(i.expires_at, me?.user.timezone)}</TD>
+                  <TD className="text-muted">
+                    {formatDate(i.expires_at, me?.user.timezone)}
+                  </TD>
                   <TD className="text-right">
-                    <Button size="sm" variant="ghost" className="text-danger" onClick={() => revoke.mutate(i.id)}>
-                      Revoke
-                    </Button>
+                    <div className="flex justify-end gap-2">
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        onClick={() => setEditingInvite(i)}
+                      >
+                        Edit
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="text-danger"
+                        onClick={() => revoke.mutate(i.id)}
+                      >
+                        Revoke
+                      </Button>
+                    </div>
                   </TD>
                 </TR>
               ))}
@@ -292,6 +449,13 @@ export function AdminUsers() {
       </section>
 
       <InviteModal open={inviteOpen} onOpenChange={setInviteOpen} />
+      <InviteModal
+        open={!!editingInvite}
+        invite={editingInvite}
+        onOpenChange={(o) => {
+          if (!o) setEditingInvite(null);
+        }}
+      />
     </div>
   );
 }

@@ -1,6 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Pencil, Plus, Trash2 } from "lucide-react";
-import { useEffect, useState, type FormEvent } from "react";
+import clsx from "clsx";
+import { Plus, Trash2 } from "lucide-react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 
 import { api, errorText } from "../../api/client";
 import { keys, usePermissionCatalog, useRoles } from "../../api/hooks";
@@ -8,7 +9,7 @@ import type { Role } from "../../api/types";
 import { Badge } from "../../components/ui/Badge";
 import { Button } from "../../components/ui/Button";
 import { Field, FormError } from "../../components/ui/Field";
-import { Checkbox, Input } from "../../components/ui/Input";
+import { Checkbox, Input, Select } from "../../components/ui/Input";
 import { Modal } from "../../components/ui/Modal";
 import { PageSpinner } from "../../components/ui/Spinner";
 import { Table, TD, TH, THead, TR } from "../../components/ui/Table";
@@ -24,141 +25,36 @@ const AREA_LABELS: Record<string, string> = {
   requirement: "Requirements",
   report: "Reports",
 };
-const ACTION_LABELS: Record<string, string> = { view: "View", edit: "Add & edit", delete: "Delete" };
+const ACTION_LABELS: Record<string, string> = {
+  view: "View",
+  edit: "Add & edit",
+  delete: "Delete",
+};
 
-function RoleModal({ role, open, onOpenChange }: { role: Role | null; open: boolean; onOpenChange: (o: boolean) => void }) {
-  const catalog = usePermissionCatalog();
-  const queryClient = useQueryClient();
-  const toast = useToast();
-  const [name, setName] = useState("");
-  const [perms, setPerms] = useState<Set<string>>(new Set());
+/** Edit or Delete in an area needs View there, so View is ticked and locked while either is on. */
+function viewLocked(perms: Set<string>, area: string) {
+  return perms.has(`${area}.edit`) || perms.has(`${area}.delete`);
+}
 
-  useEffect(() => {
-    if (open) {
-      setName(role?.name ?? "");
-      setPerms(new Set(role?.permissions ?? ["project.view"]));
-    }
-  }, [open, role]);
-
-  const save = useMutation({
-    mutationFn: () => {
-      const body = { name, permissions: [...perms] };
-      return role
-        ? api<Role>(`/admin/roles/${role.id}`, { method: "PATCH", body })
-        : api<Role>("/admin/roles", { method: "POST", body });
-    },
-    onSuccess: (r) => {
-      queryClient.invalidateQueries({ queryKey: keys.roles });
-      queryClient.invalidateQueries({ queryKey: keys.me });
-      toast(role ? `Role ${r.name} saved` : `Role ${r.name} created`);
-      onOpenChange(false);
-    },
-  });
-
-  function toggle(p: string) {
-    const next = new Set(perms);
-    if (next.has(p)) next.delete(p);
-    else next.add(p);
-    setPerms(next);
-  }
-
-  function submit(e: FormEvent) {
-    e.preventDefault();
-    save.mutate();
-  }
-
-  return (
-    <Modal
-      open={open}
-      onOpenChange={(o) => {
-        if (!o) save.reset();
-        onOpenChange(o);
-      }}
-      title={role ? `Edit role: ${role.name}` : "New role"}
-      description="A role is a set of permissions. People get one role per project."
-      wide
-      footer={
-        <>
-          <Button variant="secondary" onClick={() => onOpenChange(false)}>
-            Cancel
-          </Button>
-          <Button type="submit" form="role-form" loading={save.isPending}>
-            Save role
-          </Button>
-        </>
-      }
-    >
-      <form id="role-form" onSubmit={submit} className="space-y-5">
-        <FormError message={save.error ? errorText(save.error) : null} />
-        <Field label="Role name" htmlFor="role-name">
-          <Input id="role-name" required maxLength={120} value={name} onChange={(e) => setName(e.target.value)} />
-        </Field>
-        {catalog.data && (
-          <Table>
-            <THead>
-              <tr>
-                <TH>Area</TH>
-                {catalog.data.actions.map((a) => (
-                  <TH key={a} className="text-center">
-                    {ACTION_LABELS[a] ?? a}
-                  </TH>
-                ))}
-              </tr>
-            </THead>
-            <tbody>
-              {catalog.data.areas.map((area) => (
-                <TR key={area}>
-                  <TD className="font-medium">{AREA_LABELS[area] ?? area}</TD>
-                  {catalog.data.actions.map((action) => {
-                    const p = `${area}.${action}`;
-                    return (
-                      <TD key={p} className="text-center">
-                        <Checkbox aria-label={`${AREA_LABELS[area]} ${ACTION_LABELS[action]}`} checked={perms.has(p)} onChange={() => toggle(p)} />
-                      </TD>
-                    );
-                  })}
-                </TR>
-              ))}
-            </tbody>
-          </Table>
-        )}
-        <p className="text-xs text-muted">
-          Test cases, runs, issues, requirements and reports arrive in later phases. Permissions set now apply as soon as
-          those modules ship.
-        </p>
-      </form>
-    </Modal>
-  );
+function sameSet(a: Set<string>, b: string[]) {
+  return a.size === b.length && b.every((p) => a.has(p));
 }
 
 export function AdminRoles() {
   const roles = useRoles();
-  const queryClient = useQueryClient();
-  const toast = useToast();
-  const [editing, setEditing] = useState<Role | null>(null);
-  const [modalOpen, setModalOpen] = useState(false);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
 
-  const remove = useMutation({
-    mutationFn: (id: string) => api(`/admin/roles/${id}`, { method: "DELETE" }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: keys.roles });
-      toast("Role deleted");
-    },
-    onError: (e) => toast(errorText(e), "error"),
-  });
+  const list = roles.data ?? [];
+  const selected = list.find((r) => r.id === selectedId) ?? list[0] ?? null;
 
   return (
     <div className="mx-auto max-w-6xl">
       <PageHeader
         title="Roles"
-        subtitle="Decide what people can do in the projects they belong to."
+        subtitle="Decide what people can do in the projects they belong to. People get one role per project."
         actions={
-          <Button
-            onClick={() => {
-              setEditing(null);
-              setModalOpen(true);
-            }}
-          >
+          <Button onClick={() => setCreating(true)}>
             <Plus className="size-4" /> New role
           </Button>
         }
@@ -168,48 +64,334 @@ export function AdminRoles() {
       ) : roles.error ? (
         <FormError message={errorText(roles.error)} />
       ) : (
+        <div className="flex flex-col gap-4 md:flex-row md:items-start">
+          <nav
+            aria-label="Roles"
+            className="w-full shrink-0 overflow-hidden rounded-lg border border-border bg-surface md:w-60"
+          >
+            {list.map((r) => (
+              <button
+                key={r.id}
+                type="button"
+                aria-current={selected?.id === r.id ? "true" : undefined}
+                onClick={() => setSelectedId(r.id)}
+                className={clsx(
+                  "flex w-full items-center gap-2 border-t border-border px-4 py-3 text-left text-sm first:border-t-0",
+                  selected?.id === r.id
+                    ? "bg-brand-soft font-medium"
+                    : "hover:bg-surface-2",
+                )}
+              >
+                <span className="mr-auto truncate">{r.name}</span>
+                <span
+                  className="text-xs text-muted tabular-nums"
+                  title={`${r.member_count} assignment${r.member_count === 1 ? "" : "s"}`}
+                >
+                  {r.member_count}
+                </span>
+              </button>
+            ))}
+          </nav>
+          {selected && (
+            <RoleDetail
+              key={selected.id}
+              role={selected}
+              onDeleted={() => setSelectedId(null)}
+            />
+          )}
+        </div>
+      )}
+      <NewRoleModal
+        open={creating}
+        onOpenChange={setCreating}
+        onCreated={(r) => setSelectedId(r.id)}
+      />
+    </div>
+  );
+}
+
+function RoleDetail({
+  role,
+  onDeleted,
+}: {
+  role: Role;
+  onDeleted: () => void;
+}) {
+  const catalog = usePermissionCatalog();
+  const queryClient = useQueryClient();
+  const toast = useToast();
+  const [name, setName] = useState(role.name);
+  const [perms, setPerms] = useState(() => new Set(role.permissions));
+  const [confirmDelete, setConfirmDelete] = useState(false);
+
+  // When the saved role changes (after Save), start again from it.
+  useEffect(() => {
+    setName(role.name);
+    setPerms(new Set(role.permissions));
+  }, [role]);
+
+  const dirty = name.trim() !== role.name || !sameSet(perms, role.permissions);
+
+  const save = useMutation({
+    mutationFn: () =>
+      api<Role>(`/admin/roles/${role.id}`, {
+        method: "PATCH",
+        body: { name: name.trim(), permissions: [...perms] },
+      }),
+    onSuccess: (r) => {
+      queryClient.invalidateQueries({ queryKey: keys.roles });
+      queryClient.invalidateQueries({ queryKey: keys.me });
+      toast(`Role ${r.name} saved`);
+    },
+  });
+  const remove = useMutation({
+    mutationFn: () => api(`/admin/roles/${role.id}`, { method: "DELETE" }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: keys.roles });
+      toast(`Role ${role.name} deleted`);
+      setConfirmDelete(false);
+      onDeleted();
+    },
+  });
+
+  function toggle(area: string, action: string) {
+    const p = `${area}.${action}`;
+    const next = new Set(perms);
+    if (next.has(p)) next.delete(p);
+    else {
+      next.add(p);
+      if (action !== "view") next.add(`${area}.view`);
+    }
+    setPerms(next);
+  }
+
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    save.mutate();
+  }
+
+  return (
+    <form
+      onSubmit={submit}
+      aria-label={`Role ${role.name}`}
+      className="min-w-0 flex-1 rounded-lg border border-border bg-surface p-5"
+    >
+      <div className="mb-4 flex flex-wrap items-end gap-3">
+        <Field label="Role name" htmlFor="role-name">
+          <Input
+            id="role-name"
+            required
+            maxLength={120}
+            className="w-64"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+          />
+        </Field>
+        <div className="mb-2 mr-auto flex items-center gap-2 text-xs text-muted">
+          {role.is_system && <Badge>Built-in</Badge>}
+          {role.member_count} project assignment
+          {role.member_count === 1 ? "" : "s"}
+        </div>
+        {!role.is_system && (
+          <Button
+            type="button"
+            variant="ghost"
+            className="text-danger"
+            onClick={() => setConfirmDelete(true)}
+          >
+            <Trash2 className="size-4" /> Delete
+          </Button>
+        )}
+      </div>
+      <FormError message={save.error ? errorText(save.error) : null} />
+      {catalog.data && (
         <Table>
           <THead>
             <tr>
-              <TH>Role</TH>
-              <TH>Permissions</TH>
-              <TH className="text-right">Assigned</TH>
-              <TH className="text-right">Actions</TH>
+              <TH>Area</TH>
+              {catalog.data.actions.map((a) => (
+                <TH key={a} className="text-center">
+                  {ACTION_LABELS[a] ?? a}
+                </TH>
+              ))}
             </tr>
           </THead>
           <tbody>
-            {roles.data.map((r) => (
-              <TR key={r.id}>
-                <TD>
-                  <span className="font-medium">{r.name}</span> {r.is_system && <Badge>Built-in</Badge>}
-                </TD>
-                <TD className="text-muted">{r.permissions.length} permissions</TD>
-                <TD className="text-right tabular-nums">{r.member_count}</TD>
-                <TD className="text-right">
-                  <div className="flex justify-end gap-2">
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      onClick={() => {
-                        setEditing(r);
-                        setModalOpen(true);
-                      }}
-                    >
-                      <Pencil className="size-3.5" /> Edit
-                    </Button>
-                    {!r.is_system && (
-                      <Button size="sm" variant="ghost" className="text-danger" onClick={() => remove.mutate(r.id)}>
-                        <Trash2 className="size-3.5" /> Delete
-                      </Button>
-                    )}
-                  </div>
-                </TD>
+            {catalog.data.areas.map((area) => (
+              <TR key={area}>
+                <TD className="font-medium">{AREA_LABELS[area] ?? area}</TD>
+                {catalog.data.actions.map((action) => {
+                  const p = `${area}.${action}`;
+                  const locked = action === "view" && viewLocked(perms, area);
+                  return (
+                    <TD key={p} className="text-center">
+                      <Checkbox
+                        aria-label={`${AREA_LABELS[area] ?? area} ${ACTION_LABELS[action] ?? action}`}
+                        checked={perms.has(p) || locked}
+                        disabled={locked}
+                        title={
+                          locked
+                            ? "Needed while Add & edit or Delete is on"
+                            : undefined
+                        }
+                        onChange={() => toggle(area, action)}
+                      />
+                    </TD>
+                  );
+                })}
               </TR>
             ))}
           </tbody>
         </Table>
       )}
-      <RoleModal role={editing} open={modalOpen} onOpenChange={setModalOpen} />
-    </div>
+      <p className="mt-3 text-xs text-muted">
+        Ticking Add & edit or Delete also gives View. Issues, requirements and
+        reports arrive in later phases; permissions set now apply when they
+        ship.
+      </p>
+      <div className="mt-4 flex justify-end gap-2">
+        <Button
+          type="button"
+          variant="secondary"
+          disabled={!dirty || save.isPending}
+          onClick={() => {
+            setName(role.name);
+            setPerms(new Set(role.permissions));
+            save.reset();
+          }}
+        >
+          Reset
+        </Button>
+        <Button type="submit" disabled={!dirty} loading={save.isPending}>
+          Save
+        </Button>
+      </div>
+
+      <Modal
+        open={confirmDelete}
+        onOpenChange={setConfirmDelete}
+        title={`Delete the ${role.name} role?`}
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setConfirmDelete(false)}>
+              Cancel
+            </Button>
+            <Button
+              variant="danger"
+              loading={remove.isPending}
+              onClick={() => remove.mutate()}
+            >
+              Delete role
+            </Button>
+          </>
+        }
+      >
+        <FormError message={remove.error ? errorText(remove.error) : null} />
+        <p className="text-sm">
+          A role that is still given to someone in a project can't be deleted.
+        </p>
+      </Modal>
+    </form>
+  );
+}
+
+function NewRoleModal({
+  open,
+  onOpenChange,
+  onCreated,
+}: {
+  open: boolean;
+  onOpenChange: (o: boolean) => void;
+  onCreated: (r: Role) => void;
+}) {
+  const roles = useRoles();
+  const [name, setName] = useState("");
+  const [copyFrom, setCopyFrom] = useState("");
+  const queryClient = useQueryClient();
+  const toast = useToast();
+  const source = useMemo(
+    () => roles.data?.find((r) => r.id === copyFrom),
+    [roles.data, copyFrom],
+  );
+
+  useEffect(() => {
+    if (open) {
+      setName("");
+      setCopyFrom("");
+    }
+  }, [open]);
+
+  const create = useMutation({
+    mutationFn: () =>
+      api<Role>("/admin/roles", {
+        method: "POST",
+        body: {
+          name: name.trim(),
+          permissions: source?.permissions ?? ["project.view"],
+        },
+      }),
+    onSuccess: (r) => {
+      queryClient.invalidateQueries({ queryKey: keys.roles });
+      toast(`Role ${r.name} created`);
+      onCreated(r);
+      onOpenChange(false);
+    },
+  });
+
+  return (
+    <Modal
+      open={open}
+      onOpenChange={(o) => {
+        if (!o) create.reset();
+        onOpenChange(o);
+      }}
+      title="New role"
+      description="Create the role, then choose its permissions."
+      footer={
+        <>
+          <Button variant="secondary" onClick={() => onOpenChange(false)}>
+            Cancel
+          </Button>
+          <Button type="submit" form="new-role-form" loading={create.isPending}>
+            Create role
+          </Button>
+        </>
+      }
+    >
+      <form
+        id="new-role-form"
+        className="space-y-4"
+        onSubmit={(e) => {
+          e.preventDefault();
+          create.mutate();
+        }}
+      >
+        <FormError message={create.error ? errorText(create.error) : null} />
+        <Field label="Role name" htmlFor="new-role-name">
+          <Input
+            id="new-role-name"
+            required
+            maxLength={120}
+            autoFocus
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+          />
+        </Field>
+        <Field label="Start from" htmlFor="new-role-copy">
+          <Select
+            id="new-role-copy"
+            value={copyFrom}
+            onChange={(e) => setCopyFrom(e.target.value)}
+          >
+            <option value="">Project › View only</option>
+            {roles.data?.map((r) => (
+              <option key={r.id} value={r.id}>
+                A copy of {r.name}
+              </option>
+            ))}
+          </Select>
+        </Field>
+      </form>
+    </Modal>
   );
 }

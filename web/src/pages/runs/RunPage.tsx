@@ -39,6 +39,7 @@ import { useToast } from "../../components/ui/Toast";
 import { formatDay } from "../../lib/format";
 import { can } from "../../lib/perms";
 import { RunCasePanel } from "./RunCasePanel";
+import { RunDashboardView } from "./RunDashboard";
 import { RunWizard, type WizardMode } from "./RunWizard";
 import { StatusBar, StatusCounts, StatusPill } from "./Status";
 
@@ -50,6 +51,7 @@ export function RunPage() {
   const { list: statuses, byId } = useStatusMap();
   const [params, setParams] = useSearchParams();
   const openId = params.get("case");
+  const tab = params.get("tab") === "dashboard" ? "dashboard" : "cases";
   const [statusFilter, setStatusFilter] = useState("");
   const [assigneeFilter, setAssigneeFilter] = useState("");
   const [mine, setMine] = useState(params.get("mine") === "1");
@@ -80,6 +82,7 @@ export function RunPage() {
     queryClient.invalidateQueries({ queryKey: keys.runCases(runId) });
     queryClient.invalidateQueries({ queryKey: keys.runs(projectId) });
     queryClient.invalidateQueries({ queryKey: ["run-cases"] });
+    queryClient.invalidateQueries({ queryKey: keys.myWork });
   };
 
   const lock = useMutation({
@@ -125,6 +128,17 @@ export function RunPage() {
         const next = new URLSearchParams(prev);
         if (id) next.set("case", id);
         else next.delete("case");
+        return next;
+      },
+      { replace: true },
+    );
+  const setTab = (t: "cases" | "dashboard") =>
+    setParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        next.delete("case");
+        if (t === "dashboard") next.set("tab", t);
+        else next.delete("tab");
         return next;
       },
       { replace: true },
@@ -243,157 +257,189 @@ export function RunPage() {
           )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 border-b border-border px-5 py-2">
-          <div className="relative w-56">
-            <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted" />
-            <Input
-              aria-label="Search cases in this run"
-              className="h-9 pl-8"
-              placeholder="Search title or key"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-            />
-          </div>
-          <div className="w-36">
-            <Select
-              aria-label="Filter by status"
-              className="h-9"
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
+        <div
+          role="tablist"
+          aria-label="Run views"
+          className="flex gap-1 border-b border-border bg-surface px-5"
+        >
+          {(["cases", "dashboard"] as const).map((t) => (
+            <button
+              key={t}
+              type="button"
+              role="tab"
+              aria-selected={tab === t}
+              onClick={() => setTab(t)}
+              className={clsx(
+                "-mb-px border-b-2 px-3 py-2 text-sm font-medium capitalize",
+                tab === t
+                  ? "border-brand text-fg"
+                  : "border-transparent text-muted hover:text-fg",
+              )}
             >
-              <option value="">Any status</option>
-              {statuses.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name}
-                </option>
-              ))}
-            </Select>
+              {t}
+            </button>
+          ))}
+        </div>
+
+        {tab === "dashboard" ? (
+          <div className="min-h-0 flex-1 overflow-y-auto bg-bg">
+            <RunDashboardView runId={runId} />
           </div>
-          {!needToKnow && (
-            <>
-              <AssigneeSelect
-                projectId={projectId}
-                value={assigneeFilter}
-                onChange={setAssigneeFilter}
-              />
-              <label className="ml-1 flex items-center gap-2 text-sm">
-                <Checkbox
-                  checked={mine}
-                  onChange={(e) => setMine(e.target.checked)}
-                />{" "}
-                Assigned to me
-              </label>
-            </>
-          )}
-          <span className="ml-auto text-xs text-muted">
-            {cases.isFetching ? (
-              <Spinner className="size-3.5" />
-            ) : (
-              `${cases.data?.total ?? 0} shown`
-            )}
-          </span>
-        </div>
-        {needToKnow && (
-          <p className="border-b border-border bg-surface-2 px-5 py-2 text-xs text-muted">
-            Showing only the test cases assigned to you.
-          </p>
-        )}
-
-        {checked.size > 0 && !run.is_locked && (
-          <BulkBar
-            projectId={projectId}
-            runId={runId}
-            ids={[...checked]}
-            canAssign={canEdit}
-            onDone={() => setChecked(new Set())}
-            onChanged={refresh}
-          />
-        )}
-
-        <div className="min-h-0 flex-1 overflow-y-auto">
-          {items.length === 0 && !cases.isPending ? (
-            <p className="p-8 text-center text-sm text-muted">
-              No test cases match.
-            </p>
-          ) : (
-            <table className="w-full text-sm">
-              <thead className="sticky top-0 z-[1] bg-surface-2 text-left text-xs text-muted">
-                <tr>
-                  <th className="w-10 px-3 py-2">
+        ) : (
+          <>
+            <div className="flex flex-wrap items-center gap-2 border-b border-border px-5 py-2">
+              <div className="relative w-56">
+                <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted" />
+                <Input
+                  aria-label="Search cases in this run"
+                  className="h-9 pl-8"
+                  placeholder="Search title or key"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                />
+              </div>
+              <div className="w-36">
+                <Select
+                  aria-label="Filter by status"
+                  className="h-9"
+                  value={statusFilter}
+                  onChange={(e) => setStatusFilter(e.target.value)}
+                >
+                  <option value="">Any status</option>
+                  {statuses.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+              {!needToKnow && (
+                <>
+                  <AssigneeSelect
+                    projectId={projectId}
+                    value={assigneeFilter}
+                    onChange={setAssigneeFilter}
+                  />
+                  <label className="ml-1 flex items-center gap-2 text-sm">
                     <Checkbox
-                      aria-label="Select all shown"
-                      checked={allChecked}
-                      disabled={run.is_locked}
-                      onChange={() =>
-                        setChecked(
-                          allChecked
-                            ? new Set()
-                            : new Set(items.map((c) => c.id)),
-                        )
-                      }
-                    />
-                  </th>
-                  <th className="w-20 py-2 font-medium">Key</th>
-                  <th className="py-2 font-medium">Title</th>
-                  <th className="w-40 py-2 font-medium">Assignee</th>
-                  <th className="w-32 py-2 pr-4 font-medium">Status</th>
-                </tr>
-              </thead>
-              <tbody>
-                {items.map((c) => (
-                  <tr
-                    key={c.id}
-                    onClick={() => open(c.id)}
-                    className={clsx(
-                      "cursor-pointer border-t border-border hover:bg-surface-2",
-                      openId === c.id && "bg-brand-soft/60",
-                    )}
-                  >
-                    <td
-                      className="px-3 py-2"
-                      onClick={(e) => e.stopPropagation()}
-                    >
-                      <Checkbox
-                        aria-label={`Select ${c.key}`}
-                        disabled={run.is_locked}
-                        checked={checked.has(c.id)}
-                        onChange={() =>
-                          setChecked((s) => {
-                            const n = new Set(s);
-                            if (n.has(c.id)) n.delete(c.id);
-                            else n.add(c.id);
-                            return n;
-                          })
-                        }
-                      />
-                    </td>
-                    <td className="py-2 font-medium whitespace-nowrap text-muted">
-                      {c.key}
-                    </td>
-                    <td className="py-2 pr-3">
-                      <span className="line-clamp-1">{c.title}</span>
-                      <span className="text-xs text-muted">
-                        {c.suite_name} › {c.section_name}
-                        {c.version_no < c.latest_version_no
-                          ? ` · runs v${c.version_no} (case is now v${c.latest_version_no})`
-                          : ""}
-                      </span>
-                    </td>
-                    <td className="py-2 text-muted">
-                      {c.assignee_name ?? "—"}
-                    </td>
-                    <td className="py-2 pr-4">
-                      <StatusPill status={byId.get(c.status_id)} />
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-        </div>
+                      checked={mine}
+                      onChange={(e) => setMine(e.target.checked)}
+                    />{" "}
+                    Assigned to me
+                  </label>
+                </>
+              )}
+              <span className="ml-auto text-xs text-muted">
+                {cases.isFetching ? (
+                  <Spinner className="size-3.5" />
+                ) : (
+                  `${cases.data?.total ?? 0} shown`
+                )}
+              </span>
+            </div>
+            {needToKnow && (
+              <p className="border-b border-border bg-surface-2 px-5 py-2 text-xs text-muted">
+                Showing only the test cases assigned to you.
+              </p>
+            )}
+
+            {checked.size > 0 && !run.is_locked && (
+              <BulkBar
+                projectId={projectId}
+                runId={runId}
+                ids={[...checked]}
+                canAssign={canEdit}
+                onDone={() => setChecked(new Set())}
+                onChanged={refresh}
+              />
+            )}
+
+            <div className="min-h-0 flex-1 overflow-y-auto">
+              {items.length === 0 && !cases.isPending ? (
+                <p className="p-8 text-center text-sm text-muted">
+                  No test cases match.
+                </p>
+              ) : (
+                <table className="w-full text-sm">
+                  <thead className="sticky top-0 z-[1] bg-surface-2 text-left text-xs text-muted">
+                    <tr>
+                      <th className="w-10 px-3 py-2">
+                        <Checkbox
+                          aria-label="Select all shown"
+                          checked={allChecked}
+                          disabled={run.is_locked}
+                          onChange={() =>
+                            setChecked(
+                              allChecked
+                                ? new Set()
+                                : new Set(items.map((c) => c.id)),
+                            )
+                          }
+                        />
+                      </th>
+                      <th className="w-20 py-2 font-medium">Key</th>
+                      <th className="py-2 font-medium">Title</th>
+                      <th className="w-40 py-2 font-medium">Assignee</th>
+                      <th className="w-32 py-2 pr-4 font-medium">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {items.map((c) => (
+                      <tr
+                        key={c.id}
+                        onClick={() => open(c.id)}
+                        className={clsx(
+                          "cursor-pointer border-t border-border hover:bg-surface-2",
+                          openId === c.id && "bg-brand-soft/60",
+                        )}
+                      >
+                        <td
+                          className="px-3 py-2"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <Checkbox
+                            aria-label={`Select ${c.key}`}
+                            disabled={run.is_locked}
+                            checked={checked.has(c.id)}
+                            onChange={() =>
+                              setChecked((s) => {
+                                const n = new Set(s);
+                                if (n.has(c.id)) n.delete(c.id);
+                                else n.add(c.id);
+                                return n;
+                              })
+                            }
+                          />
+                        </td>
+                        <td className="py-2 font-medium whitespace-nowrap text-muted">
+                          {c.key}
+                        </td>
+                        <td className="py-2 pr-3">
+                          <span className="line-clamp-1">{c.title}</span>
+                          <span className="text-xs text-muted">
+                            {c.suite_name} › {c.section_name}
+                            {c.version_no < c.latest_version_no
+                              ? ` · runs v${c.version_no} (case is now v${c.latest_version_no})`
+                              : ""}
+                          </span>
+                        </td>
+                        <td className="py-2 text-muted">
+                          {c.assignee_name ?? "—"}
+                        </td>
+                        <td className="py-2 pr-4">
+                          <StatusPill status={byId.get(c.status_id)} />
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </div>
+          </>
+        )}
       </section>
 
-      {openId && (
+      {openId && tab === "cases" && (
         <aside className="w-[40rem] max-w-[50%] shrink-0 border-l border-border bg-surface">
           <RunCasePanel
             key={openId}

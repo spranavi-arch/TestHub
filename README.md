@@ -87,11 +87,25 @@ docker compose exec web npx vite build
      It returns `403`.
 6. Back in the admin window, open the project. The activity list shows the project being created, the invite being sent, and the Tester joining.
 
-## Not in Phase 0 yet
+## Phase 1: manual check (Gate B rehearsal)
+
+Use two browser windows: your admin, and a private window for a Tester.
+
+1. **Sign up** at http://localhost:5173. The **Tell us about your team** step appears: pick *Spreadsheets*, *Playwright* and *Azure DevOps*, then **Continue**. On Projects, the **Getting started** card lists six items; *Connect Playwright* and *Connect Azure DevOps* say *Coming soon*.
+2. Use **New project** on the card. Open **Test Cases › Import CSV** and import a spreadsheet saved as CSV, one row per step: rows with an empty title continue the case above. Missing suites and sections are created.
+3. Add a case by hand with **New test case**: two steps, and paste or upload an image into a step.
+4. **Admin › Users › Invite user** with no projects. In *Pending invitations* choose **Edit**, add the project as **Tester**, and save. Accept the email from http://localhost:8025 in the private window.
+5. **Test Runs › New test run**: choose **By filter**, tick a suite (the count updates), and assign every case to the Tester.
+6. As the Tester, open **My Work**: the run shows `0 / N` and the testing queue lists the cases. Open a case, record **Passed** with a time spent, and another as **Failed**. Back in My Work, tick a case, choose **Blocked** and **Record result**; the queue gets shorter.
+7. As the admin, open the run's **Dashboard** tab. Check that % complete, the burndown (today's dot and the dashed ideal line to the deadline; **Show as table** lists each day) and the workload row for the Tester (cases, done %, estimate, time spent) match what you entered.
+8. Edit one of those cases and save. The run's Cases tab shows `runs v1 (case is now v2)`.
+9. **Lock** the run. The Tester can no longer add results, and the run leaves their My Work.
+10. The **Getting started** card now shows 4 of 6 done. In **Admin › Roles**, pick a role: ticking *Add & edit* or *Delete* also ticks *View* and locks it; **Reset** undoes unsaved changes.
+
+## Not built yet
 
 | Item | Comes in |
 |---|---|
-| Test cases, suites, test runs, results | Phase 1 |
 | Background worker and Service Bus emulator (emails are sent directly for now), recycle bin and restore, global search | Phase 2 |
 | API tokens and `cli/` for automation results | Phase 3 |
 | SSO, Bicep files in `infra/` | Phase 4 / when an Azure account exists |

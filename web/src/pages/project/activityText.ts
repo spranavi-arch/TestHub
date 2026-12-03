@@ -36,6 +36,8 @@ export function describeActivity(a: Activity): string {
     }
     case "invite.created":
       return `invited ${str(d.email)} as ${str(d.role)}`;
+    case "invite.updated":
+      return `changed the invitation for ${str(d.email)}`;
     case "suite.created":
       return `created suite ${str(d.name)}`;
     case "suite.updated":

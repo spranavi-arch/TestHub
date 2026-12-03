@@ -33,8 +33,11 @@ def validate_permissions(perms: list[str]) -> list[str]:
     unknown = sorted(set(perms) - set(ALL_PERMISSIONS))
     if unknown:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"Unknown permissions: {', '.join(unknown)}")
+    wanted = set(perms)
+    # Editing or deleting in an area means you can see it: add the area's View.
+    wanted |= {f"{p.split('.')[0]}.view" for p in perms if not p.endswith(".view")}
     # Keep catalog order; drop duplicates.
-    return [p for p in ALL_PERMISSIONS if p in set(perms)]
+    return [p for p in ALL_PERMISSIONS if p in wanted]
 
 
 async def get_live_project(db: AsyncSession, project_id: uuid.UUID) -> Project:

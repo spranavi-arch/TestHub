@@ -10,6 +10,7 @@ import { AcceptInvite } from "./pages/auth/AcceptInvite";
 import { Login } from "./pages/auth/Login";
 import { Signup } from "./pages/auth/Signup";
 import { MyWork } from "./pages/MyWork";
+import { Welcome } from "./pages/onboarding/Welcome";
 import { Profile } from "./pages/Profile";
 import { TestCases } from "./pages/cases/TestCases";
 import { ProjectHome } from "./pages/project/ProjectHome";
@@ -21,6 +22,14 @@ export const router = createBrowserRouter([
   { path: "/login", element: <Login /> },
   { path: "/signup", element: <Signup /> },
   { path: "/invite/:token", element: <AcceptInvite /> },
+  {
+    path: "/welcome",
+    element: (
+      <RequireAuth>
+        <Welcome />
+      </RequireAuth>
+    ),
+  },
   {
     path: "/",
     element: (

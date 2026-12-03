@@ -16,7 +16,7 @@ from app.core.tenancy import get_db, require_admin
 from app.db import SystemSession, get_system_db
 from app.models import Invitation, Organization, Project, ProjectMember, Role, User
 from app.routers.auth import EMAIL_TAKEN, build_me
-from app.schemas.admin import InviteAccept, InviteCreate, InviteOut, InvitePublic
+from app.schemas.admin import InviteAccept, InviteCreate, InviteOut, InviteProjectRole, InvitePublic, InviteUpdate
 from app.schemas.auth import MeOut
 from app.schemas.common import make_initials
 
@@ -30,6 +30,25 @@ def _pending():
     return (Invitation.accepted_at.is_(None), Invitation.revoked_at.is_(None))
 
 
+async def _check_project_roles(
+    db: AsyncSession, rows: list[InviteProjectRole]
+) -> tuple[dict[uuid.UUID, uuid.UUID], dict[uuid.UUID, Role]]:
+    """{project: role} from the request (one role per project), checked against live projects and roles."""
+    project_roles: dict[uuid.UUID, uuid.UUID] = {}
+    for pr in rows:
+        project_roles[pr.project_id] = pr.role_id
+    projects = (
+        await db.scalars(select(Project.id).where(Project.id.in_(list(project_roles)), Project.deleted_at.is_(None)))
+    ).all()
+    if len(projects) != len(project_roles):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Unknown project")
+    role_ids = list(set(project_roles.values()))
+    roles = {r.id: r for r in (await db.scalars(select(Role).where(Role.id.in_(role_ids)))).all()}
+    if len(roles) != len(role_ids):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Unknown role")
+    return project_roles, roles
+
+
 @admin_router.post("", response_model=InviteOut, status_code=status.HTTP_201_CREATED)
 async def create_invite(
     body: InviteCreate, user: User = Depends(require_admin), db: AsyncSession = Depends(get_db)
@@ -40,21 +59,7 @@ async def create_invite(
         if await sysdb.scalar(select(User.id).where(User.email == email)):
             raise HTTPException(status.HTTP_409_CONFLICT, "A user with this email already exists")
 
-    project_roles: dict[uuid.UUID, uuid.UUID] = {}
-    for pr in body.project_roles:
-        project_roles[pr.project_id] = pr.role_id
-    projects = {
-        p.id: p
-        for p in (
-            await db.scalars(select(Project).where(Project.id.in_(list(project_roles)), Project.deleted_at.is_(None)))
-        ).all()
-    }
-    if len(projects) != len(project_roles):
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Unknown project")
-    role_ids = list(set(project_roles.values()))
-    roles = {r.id: r for r in (await db.scalars(select(Role).where(Role.id.in_(role_ids)))).all()}
-    if len(roles) != len(role_ids):
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Unknown role")
+    project_roles, roles = await _check_project_roles(db, body.project_roles)
 
     # A new invite replaces any earlier pending one for the same email.
     await db.execute(
@@ -116,6 +121,33 @@ async def create_invite(
 async def list_invites(_: User = Depends(require_admin), db: AsyncSession = Depends(get_db)) -> list[InviteOut]:
     rows = await db.scalars(select(Invitation).where(*_pending()).order_by(Invitation.created_at.desc()))
     return [InviteOut.model_validate(i) for i in rows.all()]
+
+
+@admin_router.patch("/{invite_id}", response_model=InviteOut)
+async def update_invite(
+    invite_id: uuid.UUID, body: InviteUpdate, user: User = Depends(require_admin), db: AsyncSession = Depends(get_db)
+) -> InviteOut:
+    """Change what a pending invitation grants. The link stays the same, so nothing is re-sent."""
+    invite = await db.scalar(select(Invitation).where(Invitation.id == invite_id, *_pending()).with_for_update())
+    if invite is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Invitation not found")
+    diff = {}
+    if body.is_admin is not None and body.is_admin != invite.is_admin:
+        diff["is_admin"] = {"from": invite.is_admin, "to": body.is_admin}
+        invite.is_admin = body.is_admin
+    if body.project_roles is not None:
+        project_roles, _ = await _check_project_roles(db, body.project_roles)
+        new = [{"project_id": str(p), "role_id": str(r)} for p, r in project_roles.items()]
+        if new != invite.project_roles:
+            diff["projects"] = len(new)
+            invite.project_roles = new
+    if diff:
+        await log_activity(
+            db, org_id=user.org_id, actor_id=user.id, action="invite.updated", entity_type="invitation",
+            entity_id=invite.id, diff={"email": invite.email} | diff,
+        )
+    await db.flush()
+    return InviteOut.model_validate(invite)
 
 
 @admin_router.delete("/{invite_id}", status_code=status.HTTP_204_NO_CONTENT)

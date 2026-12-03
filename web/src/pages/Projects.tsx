@@ -12,6 +12,7 @@ import { FormError } from "../components/ui/Field";
 import { PageSpinner } from "../components/ui/Spinner";
 import { Table, TD, TH, THead, TR } from "../components/ui/Table";
 import { formatDate } from "../lib/format";
+import { GettingStarted } from "./onboarding/GettingStarted";
 import { PageHeader } from "./PageHeader";
 
 export function Projects() {
@@ -29,6 +30,12 @@ export function Projects() {
   return (
     <div className="mx-auto max-w-6xl">
       <PageHeader title="Projects" actions={createButton} />
+      {isAdmin && !isPending && (
+        <GettingStarted
+          projects={projects ?? []}
+          onCreateProject={() => setCreateOpen(true)}
+        />
+      )}
       {isPending ? (
         <PageSpinner />
       ) : error ? (
@@ -60,16 +67,25 @@ export function Projects() {
               <TR key={p.id} className="hover:bg-surface-2">
                 <TD className="text-muted tabular-nums">{p.number}</TD>
                 <TD>
-                  <Link to={`/projects/${p.id}`} className="font-medium text-brand hover:underline">
+                  <Link
+                    to={`/projects/${p.id}`}
+                    className="font-medium text-brand hover:underline"
+                  >
                     {p.name}
                   </Link>
-                  {p.description && <p className="mt-0.5 line-clamp-1 text-xs text-muted">{p.description}</p>}
+                  {p.description && (
+                    <p className="mt-0.5 line-clamp-1 text-xs text-muted">
+                      {p.description}
+                    </p>
+                  )}
                 </TD>
                 <TD>
                   <Badge>{p.key}</Badge>
                 </TD>
                 <TD className="text-right tabular-nums">{p.member_count}</TD>
-                <TD className="text-muted">{formatDate(p.created_at, me?.user.timezone)}</TD>
+                <TD className="text-muted">
+                  {formatDate(p.created_at, me?.user.timezone)}
+                </TD>
               </TR>
             ))}
           </tbody>

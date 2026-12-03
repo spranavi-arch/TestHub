@@ -84,6 +84,9 @@ export function TestCases() {
 
   // Debounce the search box into the URL.
   useEffect(() => {
+    // Only write when the text changed: a no-op write right after load would
+    // overwrite other params set meanwhile (e.g. a case opened within 250 ms).
+    if (search.trim() === (params.get("q") ?? "")) return;
     const t = setTimeout(() => update({ q: search.trim() || null }), 250);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps

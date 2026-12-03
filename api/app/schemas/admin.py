@@ -19,6 +19,11 @@ class InviteCreate(BaseModel):
     project_roles: list[InviteProjectRole] = Field(default_factory=list, max_length=500)
 
 
+class InviteUpdate(BaseModel):
+    is_admin: bool | None = None
+    project_roles: list[InviteProjectRole] | None = Field(default=None, max_length=500)
+
+
 class InviteOut(ORMModel):
     id: uuid.UUID
     email: str

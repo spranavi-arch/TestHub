@@ -108,3 +108,10 @@ async def test_role_rules(world):
     created = await admin.post(f"{API}/admin/roles", json={"name": "Viewer", "permissions": ["project.view"]})
     assert created.status_code == 201
     assert (await admin.delete(f"{API}/admin/roles/{created.json()['id']}")).status_code == 204
+
+
+async def test_edit_or_delete_implies_view(world):
+    admin = world[0]["admin"]
+    r = await admin.post(f"{API}/admin/roles", json={"name": "Runner", "permissions": ["test_run.edit", "report.delete"]})
+    assert r.status_code == 201
+    assert set(r.json()["permissions"]) == {"test_run.view", "test_run.edit", "report.view", "report.delete"}

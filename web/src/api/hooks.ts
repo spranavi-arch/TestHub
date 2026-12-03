@@ -5,7 +5,10 @@ import type {
   Activity,
   AttachmentInfo,
   Assignee,
+  MyWork,
+  Onboarding,
   OrgSettings,
+  RunDashboard,
   ResultStatus,
   Run,
   RunCaseDetail,
@@ -57,6 +60,9 @@ export const keys = {
   runCase: (id: string) => ["run-cases", id] as const,
   assignees: (projectId: string) =>
     ["projects", projectId, "assignees"] as const,
+  runDashboard: (id: string) => ["runs", id, "dashboard"] as const,
+  myWork: ["me", "work"] as const,
+  onboarding: ["org", "onboarding"] as const,
 };
 
 export const useMe = () =>
@@ -273,4 +279,21 @@ export const useAllCases = (projectId: string, enabled = true) =>
         if (all.length >= page.total || page.items.length === 0) return all;
       }
     },
+  });
+
+export const useRunDashboard = (id: string, enabled = true) =>
+  useQuery({
+    queryKey: keys.runDashboard(id),
+    queryFn: () => api<RunDashboard>(`/runs/${id}/dashboard`),
+    enabled,
+  });
+
+export const useMyWork = () =>
+  useQuery({ queryKey: keys.myWork, queryFn: () => api<MyWork>("/me/work") });
+
+export const useOnboarding = (enabled = true) =>
+  useQuery({
+    queryKey: keys.onboarding,
+    queryFn: () => api<Onboarding>("/org/onboarding"),
+    enabled,
   });

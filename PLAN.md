@@ -314,7 +314,7 @@ The plan has **five phases over 24 weeks**. Each phase ends at a gate with clear
 | Phase | Status |
 |---|---|
 | 0. Foundations | **Done.** Gate A passed on 2026-12-03: 55 API tests, plus browser checks of the full invite flow and of adding a member to a second project with a different role. |
-| 1. Core MVP | **In progress** (started 2026-12-03), in three slices: 1A repository and CSV import (**done**, commit 4126f67), 1B runs and execution (**built**, awaiting review; adds the Trend column, result files, Admin › Statuses and Settings), 1C dashboard, My Work and onboarding. |
+| 1. Core MVP | **In progress** (started 2026-12-03), in three slices: 1A repository and CSV import (**done**, commit 4126f67), 1B runs and execution (**done**, commit bb707f1; adds the Trend column, result files, Admin › Statuses and Settings), 1C run dashboard, My Work, onboarding questions and checklist, master–detail Roles, editing pending invites (**built**, awaiting review; Gate B rehearsal passes in the browser). Next: Gate B with the QA team, then Phase 2. |
 | 2–4 | Not started. Phase 2 starts only after Gate B. |
 
 **How Phase 0 differs from the steps below:**

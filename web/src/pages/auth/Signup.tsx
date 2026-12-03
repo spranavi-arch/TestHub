@@ -12,17 +12,23 @@ import { APP_NAME } from "../../config";
 import { AuthLayout } from "./AuthLayout";
 
 export function Signup() {
-  const [form, setForm] = useState({ org_name: "", name: "", email: "", password: "" });
+  const [form, setForm] = useState({
+    org_name: "",
+    name: "",
+    email: "",
+    password: "",
+  });
   const queryClient = useQueryClient();
   const navigate = useNavigate();
-  const set = (field: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement>) =>
-    setForm((f) => ({ ...f, [field]: e.target.value }));
+  const set =
+    (field: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement>) =>
+      setForm((f) => ({ ...f, [field]: e.target.value }));
 
   const signup = useMutation({
     mutationFn: () => api<Me>("/auth/signup", { method: "POST", body: form }),
     onSuccess: (me) => {
       queryClient.setQueryData(keys.me, me);
-      navigate("/projects", { replace: true });
+      navigate("/welcome", { replace: true });
     },
   });
 
@@ -46,15 +52,41 @@ export function Signup() {
       <form onSubmit={submit} className="space-y-4">
         <FormError message={signup.error ? errorText(signup.error) : null} />
         <Field label="Organization name" htmlFor="org">
-          <Input id="org" required autoFocus maxLength={120} value={form.org_name} onChange={set("org_name")} placeholder="Acme QA" />
+          <Input
+            id="org"
+            required
+            autoFocus
+            maxLength={120}
+            value={form.org_name}
+            onChange={set("org_name")}
+            placeholder="Acme QA"
+          />
         </Field>
         <Field label="Your name" htmlFor="name">
-          <Input id="name" required maxLength={120} autoComplete="name" value={form.name} onChange={set("name")} />
+          <Input
+            id="name"
+            required
+            maxLength={120}
+            autoComplete="name"
+            value={form.name}
+            onChange={set("name")}
+          />
         </Field>
         <Field label="Work email" htmlFor="email">
-          <Input id="email" type="email" required autoComplete="email" value={form.email} onChange={set("email")} />
+          <Input
+            id="email"
+            type="email"
+            required
+            autoComplete="email"
+            value={form.email}
+            onChange={set("email")}
+          />
         </Field>
-        <Field label="Password" htmlFor="password" hint="At least 8 characters.">
+        <Field
+          label="Password"
+          htmlFor="password"
+          hint="At least 8 characters."
+        >
           <Input
             id="password"
             type="password"
@@ -68,7 +100,9 @@ export function Signup() {
         <Button type="submit" className="w-full" loading={signup.isPending}>
           Create organization
         </Button>
-        <p className="text-center text-xs text-muted">You'll be the administrator of this organization.</p>
+        <p className="text-center text-xs text-muted">
+          You'll be the administrator of this organization.
+        </p>
       </form>
     </AuthLayout>
   );

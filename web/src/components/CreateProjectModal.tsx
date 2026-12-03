@@ -12,7 +12,13 @@ import { Input, Textarea } from "./ui/Input";
 import { Modal } from "./ui/Modal";
 import { useToast } from "./ui/Toast";
 
-export function CreateProjectModal({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
+export function CreateProjectModal({
+  open,
+  onOpenChange,
+}: {
+  open: boolean;
+  onOpenChange: (o: boolean) => void;
+}) {
   const [name, setName] = useState("");
   const [key, setKey] = useState("");
   const [keyTouched, setKeyTouched] = useState(false);
@@ -22,9 +28,14 @@ export function CreateProjectModal({ open, onOpenChange }: { open: boolean; onOp
   const toast = useToast();
 
   const create = useMutation({
-    mutationFn: () => api<Project>("/projects", { method: "POST", body: { name, key, description } }),
+    mutationFn: () =>
+      api<Project>("/projects", {
+        method: "POST",
+        body: { name, key, description },
+      }),
     onSuccess: (project) => {
       queryClient.invalidateQueries({ queryKey: keys.projects });
+      queryClient.invalidateQueries({ queryKey: keys.onboarding });
       queryClient.invalidateQueries({ queryKey: keys.me });
       toast(`Project ${project.name} created`);
       close(false);
@@ -59,7 +70,11 @@ export function CreateProjectModal({ open, onOpenChange }: { open: boolean; onOp
           <Button variant="secondary" onClick={() => close(false)}>
             Cancel
           </Button>
-          <Button type="submit" form="create-project" loading={create.isPending}>
+          <Button
+            type="submit"
+            form="create-project"
+            loading={create.isPending}
+          >
             Create project
           </Button>
         </>
@@ -81,7 +96,11 @@ export function CreateProjectModal({ open, onOpenChange }: { open: boolean; onOp
             placeholder="Matter Manager"
           />
         </Field>
-        <Field label="Key" htmlFor="project-key" hint="2-10 letters or digits. Used as a short code for the project.">
+        <Field
+          label="Key"
+          htmlFor="project-key"
+          hint="2-10 letters or digits. Used as a short code for the project."
+        >
           <Input
             id="project-key"
             required
