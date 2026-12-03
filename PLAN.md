@@ -1,0 +1,411 @@
+# Tuskr Clone: Feature Breakdown & Build Plan
+
+> Source of truth: the Claude artifact "Tuskr Clone — Feature Breakdown & Build Plan"
+> (https://claude.ai/artifact/LC2XkxUXYQnXUtGDfM7dpX). This file mirrors it as of 2026-12-03.
+> If the two differ, the artifact wins.
+
+## 1. Overview
+
+We can build a working equivalent of Tuskr in about **24 weeks with 3 engineers**, shipping a usable core (cases, runs, results, roles) at **week 8**.
+
+Tuskr is a cloud test case management tool for QA teams, in the same space as TestRail, Qase and Xray. It has a free tier and competes on price and a clean UI.
+
+**What we clone:** the features, data model and workflows described in Tuskr's public knowledge base, release 2.40 (25 July 2026).
+
+**What we do not clone:** the Tuskr name, logo, screenshots, illustrations, UI artwork, or their documentation and marketing text word for word. Functional behaviour is fair to replicate; brand and copy are not. We pick our own product name and design system.
+
+**How to read this doc:** sections 2 to 4 explain what Tuskr does. Sections 5 to 7 are our technical design. Section 8 is the step-by-step build plan.
+
+---
+
+## 2. Domain model
+
+Everything lives inside a project, and every result traces back to the exact test case version that was run.
+
+```
+Organization
+└── Project
+    ├── Test Suite ── Section ── Test Case ── Test Case Version (immutable)
+    │                                              ▲
+    ├── Test Plan ── Test Run ── Run Case ─────────┘ (points at the version executed)
+    │                               └── Result ── Issue (results link to the issues they found)
+    ├── Requirement ── covers many ── Test Cases
+    └── Issue
+```
+
+- A **run case** is a snapshot: it points at the case version executed, so later edits never rewrite past results.
+- **Requirements** cover many cases; **issues** link to the results that found them.
+- A **test plan** groups runs, not cases.
+
+---
+
+## 3. Feature breakdown
+
+Tuskr has 14 feature areas. Each one below lists the behaviours we need to match.
+
+### 3.1 Test cases (the repository)
+- **Folders:** Project → Test Suite → Section → Test Case. Example: a Tasks suite with sections Scheduling, Import, Export.
+- **Steps:** each case has steps, each with an instruction and an expected result.
+- **Rich text** with tables, and images pasted from the clipboard or uploaded.
+- **Estimated time** per case. The default comes from global settings. It feeds workload charts and planned vs actual reporting.
+- **Type** (admin-defined list), **priority**, **custom fields**, **field set**.
+- **CSV import and export**, with column mapping, to move cases in from spreadsheets and other tools.
+- **References:** links to requirements and external IDs (e.g. Jira keys) for traceability.
+- **Comments:** threaded discussions with @mentions.
+- **Version history:** every edit is kept, with an audit trail.
+- **Permissions:** Test Case > View, Add & Edit, Delete.
+
+### 3.2 Test runs (execution)
+A run follows three steps: select cases, assign them to testers, then testers execute and record results.
+- **Case selection:** all cases, cases matching a filter, or a hand-picked set.
+- **Deadline:** optional, but it draws the ideal line on the burndown chart.
+- **Assignment:** per case, plus bulk assign. Testers filter to "assigned to me".
+- **Results:** status, comment, actual time spent, custom fields, attachments, linked issues. A case can have many results over time; the latest one is its current status.
+- **Bulk add result:** mark many cases with the same status at once.
+- **Run dashboard:** progress bar coloured by status, burndown chart (ideal vs remaining), and a workload chart of cases and estimated effort per tester.
+- **Lock run:** freezes it so no results or case changes can be made.
+- **PDF status report** export for stakeholders.
+- **Delete** moves the run to the recycle bin.
+
+### 3.3 Result statuses
+
+| Status | Final? | Meaning |
+|---|---|---|
+| Passed | Yes | The case passed |
+| Failed | Yes | The case failed |
+| Blocked | Yes | Cannot run due to an incomplete dependency |
+| Retest | No | Needs another run, often after a fix |
+| Untested | No | Default for every case when a run is created |
+
+- **% complete** = cases with a final status ÷ all cases. 8 final out of 10 = 80%.
+- **Custom statuses** (paid plans) work by renaming and activating inactive status slots. Admins can also rename and reorder statuses.
+
+### 3.4 Test plans
+- A plan groups **test runs**, not test cases. Up to 50 runs per plan.
+- **Fields:** name (e.g. "Sprint 12 Test Plan") and description (goals, scope, release notes). Created from **Project › Test Runs › Create Test Plan**, so plans live under the Test Runs area, not as a separate nav item.
+- The run picker can search, filter, and show only runs not yet in a plan. Each row shows the run name and its number of test cases.
+- The overview lists the plan's runs with key, name and number of test cases.
+- **Plan overview:** total runs, total cases, % complete, % passed, overdue items, and a stacked status bar across all its runs.
+- **Actions:** view, duplicate, delete.
+- The marketing site also mentions reusable templates for recurring runs.
+
+### 3.5 Issue tracking (built-in bug tracker)
+- **Fields:** auto key, title, rich-text description, assignee (project members only), priority (Critical, High, Medium default, Low), reported by (required), due date, up to 5 attachments, custom fields, estimated time, time spent.
+- **Statuses:** New, In Progress, Resolved, Blocked, Closed. A status change opens a resolution form with a comment.
+- **History tab:** creation, every status change, resolutions, comments, with user and timestamp.
+- **List:** search on title, description and key; filter by status, priority, assignee, reporter; sort by key, title, priority, due date; side-panel detail view; bulk delete.
+- **Link to results:** "Add Issue" on a failed or blocked result creates an issue already linked to it. Tuskr's docs say a Failed result creates a linked issue automatically.
+
+### 3.6 Requirements (traceability)
+- **Fields:** auto key (e.g. Q-24), name, tags, rich-text description, External ID (unique within the project), linked test cases.
+- **Status** is derived from the latest results of the linked cases.
+- **Detail view:** linked cases with a trend indicator for how each has performed recently.
+- **Filters:** free-text search and tag chips that combine.
+- **AI Analyze:** reviews the requirement and its cases, then flags gaps in coverage.
+
+### 3.7 Reports
+- **Bar, Line, Pie:** pick an X-axis dimension, one or more Y-axis metrics, sort, limit, and whether to include blank labels.
+- **Tabular:** pick the entity (e.g. test cases), columns, group-by, sort.
+- **Matrix:** (a) test execution matrix over the last N runs with a failure threshold, which surfaces flaky tests; (b) requirement traceability matrix.
+- **Failure rate:** cases that failed at least N times.
+- **Filters** on every report. Reports are saved per project and reusable.
+- **Global reports:** cross-project comparison and resource utilisation for the whole organisation.
+
+### 3.8 Roles and permissions
+- A role is a named set of permissions. A user gets **one role per project**, so Joe can be Tester in P1 and Lead in P2.
+- **Permission areas:** Project, Test Case, Test Run, Dashboard, Issues, Requirements, Reports. Each has View, Add & Edit, Delete.
+- **Seeded roles:** Tester (view only, can add results) and Lead (adds dashboard and edit rights).
+- **Administrator** is an org-level flag, separate from project roles.
+
+### 3.9 Administration
+- **Users:** invite, deactivate, set admin flag.
+- **Custom fields:** attach to test cases, results or issues. Types: Checkbox, Date, Dropdown, Integer, Multi-select, Steps (instructions only, or instructions + expected result), single-line text, multi-line text (plain or rich), URL, User. Global by default or limited to chosen projects. Required flag and reorder.
+- **Field sets:** named groups of custom fields. Picking "API" on a case prompts for API URL, Username and Password.
+- **Test case types:** admin-managed list.
+- **Result statuses:** rename, activate, reorder.
+- **Global settings:** default estimated time and similar defaults.
+- **SSO:** SAML.
+- **Audit logs:** who did what, when.
+- **Recycle bin:** restore or permanently delete anything soft-deleted.
+
+### 3.10 Webhooks
+- POSTs result JSON to your URL when a result is created, updated or deleted.
+- On create, the receiver may reply `{"issueIds": [...]}`. Those external issue IDs are saved on the result. This is how most tracker integrations work.
+- Attempt log with the posted payload, manual retry, kept 30 days.
+- Optional email to admins on failure. Webhooks that keep failing are deactivated.
+
+### 3.11 Automation: CLI and API
+- **REST API** with token auth covering projects, suites, sections, cases, runs, results, plans, issues, requirements.
+- **CLI** (npm package) command `import-junit-xml`: finds the run by ID, name or external ID, or creates it. Creates missing suites, sections and cases from the XML. Uploads results and attachments. Accepts a rules JSON to set case fields declaratively. Can email people when done.
+- **Playwright and Cypress reporters** are built on the same import.
+- Projects and runs carry an **external ID** and **automation ID** so CI can address them.
+
+### 3.12 Integrations
+- **Issue trackers:** Jira (native and via Make.com), Azure DevOps, GitHub, GitLab, Linear, Asana, ClickUp, Monday, Trello, Redmine, Shortcut, Zoho Projects.
+- **Chat:** Slack, Microsoft Teams, Google Chat. Also Zapier.
+- Most are built on webhooks plus small recipes, not one deep native integration per tool. We copy that approach.
+
+### 3.13 AI assistant
+Natural-language prompts that call the product's own actions. Tuskr uses OpenAI; we would route through LiteLLM.
+- **Create cases:** suggests title, steps, suite and section, custom fields.
+- **Bulk modify cases:** "tag all cases that failed 2+ times in the last 5 runs as Flaky".
+- **Build smart runs:** "all failures from the last 2 runs plus Critical cases".
+- **Analyse and chart:** compare runs, execution matrix, weekly failure rate by suite.
+
+### 3.14 Collaboration and extras
+- **My Work:** my active runs, my testing queue, unread messages.
+- **Notifications:** @mentions in-app and by email.
+- **Activity stream** per project, filterable.
+- **Shareable calendar** of run deadlines and milestones.
+- **Client portal:** limited external access to results and reports.
+- **Time and expense tracking:** timesheets with multi-level approvals.
+- **Multilingual UI** and a mobile-friendly web app.
+
+---
+
+## 4. Tricky behaviours checklist
+
+These nine rules are easy to miss and change how the product feels. Each needs an explicit test.
+
+1. **Filter selection is a snapshot.** A run built from a filter does not pick up cases added later. A user must reopen the run and re-save "Change Selection".
+2. **Cases with results stay in the run.** A case cannot be removed from a run while it has results there. Delete its results first.
+3. **Only the author edits a result.** Not even administrators can change or delete someone else's result.
+4. **Test Run > View lets a user add results.** Viewing a run implies participating in it.
+5. **Dashboard > View exposes others' time.** It also lets the user see time logged by other people.
+6. **Need-to-know testers.** A role without Test Case > View sees only the cases assigned to them in runs. This is the external-consultant mode.
+7. **% complete uses the final flag, not the status name.** Custom statuses inherit final or non-final from their slot.
+8. **Locked runs refuse every write:** results, assignment, case selection, run edits.
+9. **A result snapshots its case.** If a case is edited after it was run, the run still shows the version that was executed. We store `case_version_id` on each run case.
+
+---
+
+## 5. Architecture and tech stack
+
+We build a single **FastAPI** service on **Azure Container Apps**, with a queue-driven worker for slow jobs and a **LangGraph** agent for AI. This reuses the stack the Lexee team already runs, so there is little new infrastructure to learn.
+
+- The web app, CLI and AI assistant all call the same API, so permissions are enforced in one place.
+- Webhooks, CSV and JUnit imports, PDF reports and email run in the worker, keeping API responses fast.
+
+| Layer | Choice | Reason |
+|---|---|---|
+| Frontend | React + TypeScript + Vite, TanStack Query and Table, TipTap editor, Recharts | Fast tables and a solid rich-text editor |
+| Backend | FastAPI, SQLAlchemy 2 (async), Alembic, Pydantic v2 | Team's existing strength |
+| Database | Azure Database for PostgreSQL Flexible Server | RLS for tenancy, jsonb + GIN for custom fields |
+| Queue and worker | Azure Service Bus + Container Apps with KEDA | Already used for Lexee workers |
+| Files | Azure Blob Storage with SAS upload URLs | Browser uploads straight to storage |
+| Cache | Azure Cache for Redis | Dashboard caching and API rate limits |
+| Auth | Sessions + hashed API tokens; SAML in Phase 4 | Same API for UI and automation |
+| PDF | Playwright (headless Chromium) in the worker | Reports reuse the web UI's chart components |
+| AI | LangGraph agent + LiteLLM proxy | Model choice stays open |
+| Email | Azure Communication Services | Notifications and invites |
+| Observability | Log Analytics + Grafana | Existing dashboards and alerts |
+| CLI | Node + TypeScript npm package | Matches how JS test frameworks install tools |
+
+---
+
+## 6. Database schema
+
+The schema needs about **30 Postgres tables**. Every tenant table carries `org_id`, protected by row-level security. All primary keys are UUIDs. All deletable rows carry `deleted_at` for the recycle bin.
+
+### Identity and access
+
+| Table | Key columns | Notes |
+|---|---|---|
+| organizations | id, name, slug, plan, settings jsonb | settings holds the default estimate and similar |
+| users | id, org_id, email, name, is_admin, is_active, locale, sso_subject | |
+| roles | id, org_id, name, permissions text[] | e.g. `test_case.view`, `test_run.edit` |
+| project_members | project_id, user_id, role_id | one role per user per project |
+| api_tokens | id, user_id, token_hash, last_used_at | |
+| sso_configs | org_id, idp_metadata_xml, enforced | SAML |
+
+### Repository
+
+| Table | Key columns | Notes |
+|---|---|---|
+| projects | id, org_id, key, name, external_id, automation_id | key prefixes case keys, e.g. LEX |
+| test_suites | id, project_id, name, position | |
+| sections | id, suite_id, name, position | |
+| test_cases | id, project_id, section_id, key, title, type_id, priority, estimate_minutes, field_set_id, current_version_id | |
+| test_case_versions | id, case_id, version_no, title, preconditions, steps jsonb, custom_values jsonb, created_by, created_at | immutable; every edit adds a row |
+| test_case_types | id, org_id, name, position | |
+| requirements | id, project_id, key, name, description, external_id, tags text[] | external_id unique per project |
+| requirement_cases | requirement_id, case_id | many-to-many |
+| case_references | case_id, ref_type, ref_value | external links such as Jira keys |
+
+### Execution
+
+| Table | Key columns | Notes |
+|---|---|---|
+| test_plans | id, project_id, name, description | |
+| test_runs | id, project_id, plan_id, key, name, deadline, selection_mode, selection_filter jsonb, is_locked, external_id, created_by | selection_mode: all, filter, manual |
+| run_cases | id, run_id, case_id, case_version_id, assignee_id, current_status_id | the snapshot of a case inside a run |
+| results | id, run_case_id, status_id, comment, time_spent_min, custom_values jsonb, external_issue_ids text[], created_by, created_at | append-only per run case |
+| result_statuses | id, org_id, slot, name, color, is_final, is_active, position | fixed slots, renamed per org |
+
+### Issues, config and platform
+
+| Table | Key columns | Notes |
+|---|---|---|
+| issues | id, project_id, key, title, description, status, priority, assignee_id, reporter_id, due_date, estimate_min, spent_min, custom_values jsonb | |
+| issue_events | id, issue_id, kind, from_value, to_value, comment, actor_id, at | the history tab |
+| result_issues | result_id, issue_id | link a result to an issue |
+| custom_fields | id, org_id, entity, type, name, options jsonb, required, position, project_ids uuid[] | entity: case, result, issue |
+| field_sets | id, org_id, name; field_set_fields(field_set_id, field_id) | |
+| attachments | id, org_id, owner_type, owner_id, blob_path, filename, size, mime | stored in Blob storage |
+| comments | id, owner_type, owner_id, body, author_id, parent_id | threaded |
+| notifications | id, user_id, kind, payload jsonb, read_at | |
+| activity_log | id, org_id, project_id, actor_id, action, entity_type, entity_id, diff jsonb, at | feeds both the activity stream and the audit log |
+| webhooks | id, org_id, url, secret, events text[], is_active, email_on_fail | |
+| webhook_attempts | id, webhook_id, payload jsonb, status_code, response, attempted_at | purged after 30 days |
+| saved_reports | id, project_id, name, output_type, config jsonb | |
+| key_counters | project_id, entity, next_value | gap-free keys like LEX-142 |
+
+Custom field values live in jsonb keyed by field id, with a GIN index for filtering. This avoids a slow entity-attribute-value table and is simple to validate in Pydantic.
+
+---
+
+## 7. REST API surface
+
+The UI, the CLI and the AI assistant all use one versioned API under `/api/v1`. Auth is a session cookie for the UI and a bearer token for the API. Lists are cursor-paginated and accept `filter`, `sort` and `fields`.
+
+| Area | Endpoints |
+|---|---|
+| Auth | `POST /auth/login`, `POST /auth/sso/acs`, `POST /auth/logout`, `GET /me` |
+| Projects | `GET/POST /projects`, `GET/PATCH/DELETE /projects/{id}`, `PUT /projects/{id}/members` |
+| Suites and sections | `GET/POST /projects/{id}/suites`, `PATCH/DELETE /suites/{id}`, `POST /suites/{id}/sections`, `PATCH/DELETE /sections/{id}`, `POST /sections/reorder` |
+| Test cases | `GET/POST /projects/{id}/cases`, `GET/PATCH/DELETE /cases/{id}`, `GET /cases/{id}/versions`, `POST /cases/bulk-update`, `POST /projects/{id}/cases/import`, `GET /projects/{id}/cases/export` |
+| Test runs | `GET/POST /projects/{id}/runs`, `GET/PATCH/DELETE /runs/{id}`, `POST /runs/{id}/selection`, `POST /runs/{id}/assign`, `POST /runs/{id}/lock`, `POST /runs/{id}/unlock`, `GET /runs/{id}/dashboard`, `GET /runs/{id}/report.pdf` |
+| Results | `GET /runs/{id}/cases`, `POST /run-cases/{id}/results`, `POST /runs/{id}/results/bulk`, `PATCH/DELETE /results/{id}` |
+| Plans | `GET/POST /projects/{id}/plans`, `GET/PATCH/DELETE /plans/{id}`, `POST /plans/{id}/duplicate` |
+| Issues | `GET/POST /projects/{id}/issues`, `GET/PATCH/DELETE /issues/{id}`, `POST /issues/{id}/transition`, `POST /results/{id}/issues` |
+| Requirements | `GET/POST /projects/{id}/requirements`, `GET/PATCH/DELETE /requirements/{id}`, `POST /requirements/{id}/analyze` |
+| Reports | `GET/POST /projects/{id}/reports`, `POST /reports/{id}/execute`, `GET /org/reports/global` |
+| Automation | `POST /automation/junit` (multipart XML + attachments + rules JSON) |
+| Admin | `/admin/users`, `/admin/roles`, `/admin/custom-fields`, `/admin/field-sets`, `/admin/case-types`, `/admin/result-statuses`, `/admin/webhooks`, `/admin/sso`, `/admin/audit-log`, `/admin/recycle-bin` |
+| Collaboration | `GET/POST /{entity}/{id}/comments`, `GET /me/work`, `GET /me/notifications`, `GET /projects/{id}/activity` |
+| AI | `POST /ai/chat` (streamed; tool calls run against the endpoints above with the user's permissions) |
+| Files | `POST /attachments` (returns a signed upload URL), `GET /attachments/{id}` |
+
+---
+
+## 8. Step-by-step build plan
+
+The plan has **five phases over 24 weeks**. Each phase ends at a gate with clear exit criteria. Estimates assume 2 backend engineers, 1 frontend engineer, and part-time design and QA; adjust them to the real team. A phase starts only after the previous gate passes. The numbered steps below are the work inside each phase, in build order.
+
+| Phase | Weeks | Gate |
+|---|---|---|
+| 0. Foundations | 1–2 | A: sign up, project, invite with role, roles enforced |
+| 1. Core MVP | 3–8 | B: internal pilot regression cycle |
+| 2. Depth | 9–14 | C: beta with 3–5 external teams |
+| 3. Integrate and report | 15–19 | D: CI results in, Jira issue out |
+| 4. AI and enterprise | 20–24 | E: GA |
+
+### Phase 0: Foundations (weeks 1–2)
+1. Pick the product name and set up the design system: tokens, table, form, drawer and modal components.
+2. Create a monorepo with `api/` (FastAPI), `web/` (React), `cli/` (Node), and `infra/` (Bicep).
+3. Stand up Postgres, Blob storage, Service Bus, Redis and Container Apps for dev and staging, with CI/CD.
+4. Build tenancy: organisations, users, invite flow, email + password login, sessions, the RLS policy on `org_id`.
+5. Build the permission engine: roles, `project_members`, a `require("test_case.edit", project_id)` dependency used on every route.
+6. Set up the activity log writer, soft delete with `deleted_at`, the key counter service and the attachment upload flow.
+
+**Gate A:** a user can sign up, create a project, invite a teammate with a role, and every route enforces that role.
+
+### Phase 1: Core MVP (weeks 3–8)
+1. Build the repository: suites, sections, drag-to-reorder, and a three-pane UI (tree, case list, case detail).
+2. Build the case editor: rich text (TipTap), steps grid, image paste, estimate, priority, type. Every save writes a `test_case_versions` row.
+3. Seed the five result statuses with the final flag, and add admin rename and reorder.
+4. Build test runs: all, filter and manual selection; filter as a snapshot; assignment and bulk assign; deadline.
+5. Build the execution screen: case list with status filter, result form, bulk add result, attachments, "assigned to me".
+6. Build the run dashboard: status bar, % complete from final statuses, burndown (ideal vs remaining), workload per tester.
+7. Add run locking and the delete-to-recycle-bin flow.
+8. Build the My Work page.
+9. Write tests for every rule in the Tricky behaviours checklist.
+
+**Gate B (internal pilot):** our own QA team runs a real regression cycle in the product instead of spreadsheets.
+
+### Phase 2: Depth (weeks 9–14)
+1. Custom fields (all 10 types) for cases, results and issues, with project scoping, required fields and reorder.
+2. Field sets and test case types.
+3. CSV import with a column-mapping wizard, and CSV export.
+4. Test plans: create with up to 50 runs, the "ungrouped only" filter, overview stats, duplicate.
+5. Issue tracker: form, list, filters, side panel, status transitions with resolution comments, history tab, bulk delete.
+6. Issues from results: "Add Issue" on a failed or blocked result, plus an org setting to auto-create on Failed.
+7. Requirements: CRUD, tags, External ID, case linking, derived status, trend indicator.
+8. Comments with @mentions, in-app and email notifications, the project activity stream.
+9. Version history view and diff for cases. Recycle bin restore. Audit log viewer.
+
+**Gate C (beta):** 3 to 5 friendly external teams onboard with an import from their spreadsheets.
+
+### Phase 3: Integrate and report (weeks 15–19)
+1. Publish the REST API with token auth, OpenAPI docs and rate limits.
+2. Webhooks: events, signed payloads, a Service Bus worker with retries, the attempt log, manual retry, auto-deactivate, email to admins on failure, the `issueIds` response.
+3. JUnit import endpoint plus the npm CLI `import-junit-xml`, with the rules JSON and email on completion.
+4. Playwright and Cypress reporters that wrap the CLI.
+5. Native Jira and Slack integrations; webhook recipe docs for GitHub, GitLab, Azure DevOps, Linear and Teams.
+6. Report builder: bar, line, pie, tabular, execution matrix, traceability matrix, failure rate, filters, saved reports.
+7. PDF run status report, rendered by a worker job.
+8. Global reports across projects.
+
+**Gate D:** a CI pipeline pushes Playwright results into a run, and a failed result creates a Jira issue through a webhook.
+
+### Phase 4: AI and enterprise (weeks 20–24)
+1. AI assistant: a LangGraph agent behind `/ai/chat`, tools mapped to API endpoints, run under the caller's permissions, routed through LiteLLM. Covers create cases, bulk modify, smart runs, and analysis with charts.
+2. AI Analyze on requirements: coverage gaps from the requirement text and its linked cases.
+3. SAML SSO with enforced login.
+4. Custom result statuses using the slot model.
+5. Client portal: external users with read-only result and report access.
+6. Timesheets with approval steps, the shareable calendar, multilingual UI (i18n keys from day one).
+7. Hardening: load test with 100k cases and 1M results, a security review, backups and restore drill, the status page.
+
+**Gate E (GA):** billing live, SOC 2 controls in place, migration import from TestRail and Tuskr CSV exports.
+
+---
+
+## 9. Testing, risks and open decisions
+
+### Testing approach
+- **Permission matrix tests:** for every route, every seeded role gets an allowed or denied assertion. This is generated, not hand-written.
+- **Behaviour tests** for each item in the Tricky behaviours checklist.
+- **API contract tests** from the OpenAPI spec, so the CLI and AI tools never drift from the API.
+- **End-to-end tests** in Playwright for create case → create run → add result → dashboard updates. The results go into our own product, so we use what we build.
+- **Load test** at 100k cases and 1M results per org before GA.
+
+### Risks
+
+| Risk | Impact | Mitigation |
+|---|---|---|
+| Scope creep from 14 modules | GA slips | Hold each gate; Phase 4 items can move after GA |
+| Slow run dashboards on large runs | Poor UX at scale | Keep `current_status_id` denormalised on run_cases; precompute burndown points nightly and on write |
+| Report builder becomes a query engine | Months of work | Fixed dimensions and metrics per entity, not free-form SQL |
+| Webhook storms from bulk results | Receiver overload, our queue backlog | Batch events per run within a 5-second window |
+| AI acting outside a user's rights | Data leak or unwanted edits | Tools call the API with the user's token; bulk edits need a confirm step |
+| Brand or copy too close to Tuskr | Legal exposure | Own name, own design system, our own help-centre text |
+
+### Open decisions
+- Product name and whether it is internal-only or sold.
+- Should a Failed result auto-create an issue by default, or only when a setting is on?
+- Native Jira integration in Phase 3, or webhook recipe only?
+- Single shared database with RLS, or a database per large tenant?
+- Pricing model: free tier limits and per-seat price.
+
+---
+
+## Sources
+
+All Tuskr behaviour above comes from Tuskr's public site and knowledge base, read on 3 December 2026:
+[Features](https://tuskr.app/features) ·
+[Knowledge base index](https://tuskr.app/kb) ·
+[Test cases](https://tuskr.app/kb/latest/test-cases) ·
+[Test runs](https://tuskr.app/kb/latest/test-runs) ·
+[Test plans](https://tuskr.app/kb/latest/test-plans) ·
+[Issue tracking](https://tuskr.app/kb/latest/issue-tracking) ·
+[Requirements](https://tuskr.app/kb/latest/requirements) ·
+[Reports](https://tuskr.app/kb/latest/reports) ·
+[Roles and privileges](https://tuskr.app/kb/latest/admin/concepts/roles) ·
+[Administration](https://tuskr.app/kb/latest/admin) ·
+[Custom fields](https://tuskr.app/kb/latest/admin/concepts/custom-fields) ·
+[Field sets](https://tuskr.app/kb/latest/admin/concepts/field-sets) ·
+[Result statuses](https://tuskr.app/kb/latest/admin/concepts/result-statuses) ·
+[Webhooks](https://tuskr.app/kb/latest/admin/concepts/webhooks) ·
+[Integrations](https://tuskr.app/kb/latest/integrations) ·
+[AI assistant](https://tuskr.app/kb/latest/ai)

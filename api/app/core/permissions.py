@@ -1,0 +1,83 @@
+"""Permission catalog and the `require("area.action")` route dependency.
+
+A user gets ONE role per project. Org administrators (users.is_admin) pass every check.
+A non-member gets 404 (the project's existence isn't revealed); a member without the
+permission gets 403.
+"""
+
+import uuid
+
+from fastapi import Depends, HTTPException, status
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.tenancy import get_current_user, get_db
+from app.models import Project, ProjectMember, Role, User
+
+AREAS = ["project", "test_case", "test_run", "dashboard", "issue", "requirement", "report"]
+ACTIONS = ["view", "edit", "delete"]
+ALL_PERMISSIONS = [f"{area}.{action}" for area in AREAS for action in ACTIONS]
+
+# Roles seeded for every new organization.
+TESTER_PERMISSIONS = ["project.view", "test_case.view", "test_run.view"]
+LEAD_PERMISSIONS = [f"{area}.{action}" for area in AREAS for action in ("view", "edit")]
+SEED_ROLES = {"Tester": TESTER_PERMISSIONS, "Lead": LEAD_PERMISSIONS}
+
+
+def validate_permissions(perms: list[str]) -> list[str]:
+    unknown = sorted(set(perms) - set(ALL_PERMISSIONS))
+    if unknown:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"Unknown permissions: {', '.join(unknown)}")
+    # Keep catalog order; drop duplicates.
+    return [p for p in ALL_PERMISSIONS if p in set(perms)]
+
+
+async def get_live_project(db: AsyncSession, project_id: uuid.UUID) -> Project:
+    project = await db.scalar(select(Project).where(Project.id == project_id, Project.deleted_at.is_(None)))
+    if project is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Project not found")
+    return project
+
+
+async def member_permissions(db: AsyncSession, user_id: uuid.UUID, project_id: uuid.UUID) -> list[str] | None:
+    """The user's permissions in a project, or None if they are not a member."""
+    row = await db.execute(
+        select(Role.permissions)
+        .join(ProjectMember, ProjectMember.role_id == Role.id)
+        .where(ProjectMember.project_id == project_id, ProjectMember.user_id == user_id)
+    )
+    perms = row.scalar_one_or_none()
+    return list(perms) if perms is not None else None
+
+
+async def effective_permissions(db: AsyncSession, user: User, project_id: uuid.UUID) -> list[str] | None:
+    if user.is_admin:
+        return list(ALL_PERMISSIONS)
+    return await member_permissions(db, user.id, project_id)
+
+
+async def check_project_permission(db: AsyncSession, user: User, project_id: uuid.UUID, permission: str) -> Project:
+    if permission not in ALL_PERMISSIONS:
+        raise RuntimeError(f"Unknown permission in code: {permission}")
+    project = await get_live_project(db, project_id)
+    perms = await effective_permissions(db, user, project_id)
+    if perms is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Project not found")
+    if permission not in perms:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, f"Missing permission: {permission}")
+    return project
+
+
+def require(permission: str):
+    """Route dependency for paths with a {project_id} parameter. Returns the Project."""
+    if permission not in ALL_PERMISSIONS:
+        raise RuntimeError(f"Unknown permission in code: {permission}")
+
+    async def dependency(
+        project_id: uuid.UUID,
+        user: User = Depends(get_current_user),
+        db: AsyncSession = Depends(get_db),
+    ) -> Project:
+        return await check_project_permission(db, user, project_id, permission)
+
+    return dependency

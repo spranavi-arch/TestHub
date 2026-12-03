@@ -1,0 +1,60 @@
+from functools import lru_cache
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+# Azurite's documented, public development key. Never used outside local emulation.
+AZURITE_CONNECTION_STRING = (
+    "DefaultEndpointsProtocol=http;AccountName=devstoreaccount1;"
+    "AccountKey=Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==;"
+    "BlobEndpoint=http://azurite:10000/devstoreaccount1;"
+)
+
+
+class Settings(BaseSettings):
+    """All infrastructure is configured through environment variables, so moving
+    from local Docker to Azure is a change of values, not code."""
+
+    model_config = SettingsConfigDict(extra="ignore")
+
+    # The product name lives here (and in web/src/config.ts) so a rename is cheap.
+    app_name: str = "TestHub"
+    environment: str = "local"
+
+    # Owner role: migrations, plus sign-up / login / invite acceptance (org not known yet).
+    database_url_owner: str = "postgresql+asyncpg://testhub:testhub@db:5432/testhub"
+    # Restricted role: every normal request. Row-level security applies to it.
+    database_url_app: str = "postgresql+asyncpg://testhub_app:testhub_app@db:5432/testhub"
+    app_db_role: str = "testhub_app"
+    # Tests use NullPool so connections never outlive an event loop.
+    db_disable_pool: bool = False
+
+    redis_url: str = "redis://redis:6379/0"
+
+    web_url: str = "http://localhost:5173"
+    cors_origins: list[str] = ["http://localhost:5173"]
+    cookie_name: str = "testhub_session"
+    cookie_secure: bool = False
+    session_ttl_seconds: int = 14 * 24 * 3600
+
+    storage_connection_string: str = AZURITE_CONNECTION_STRING
+    storage_container: str = "attachments"
+    blob_public_endpoint: str = "http://localhost:10000/devstoreaccount1"
+    sas_ttl_minutes: int = 15
+    max_attachment_bytes: int = 25 * 1024 * 1024
+
+    smtp_host: str = "mailpit"
+    smtp_port: int = 1025
+    smtp_username: str | None = None
+    smtp_password: str | None = None
+    smtp_starttls: bool = False
+    email_from: str = "TestHub <no-reply@testhub.local>"
+
+    invite_ttl_days: int = 7
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()
+
+
+settings = get_settings()

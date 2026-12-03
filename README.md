@@ -1,0 +1,107 @@
+# TestHub
+
+Test case management: projects, test cases, test runs and reporting. The build follows [PLAN.md](PLAN.md). This repo is at **Phase 0 (Foundations)**: tenancy, auth, invites, roles and permissions, projects, the activity log, attachments, and the web app shell.
+
+Everything runs locally in Docker. Where the plan calls for Azure services, a local stand-in is used, so moving to Azure later means changing `.env` values, not code.
+
+| Azure service (from the plan) | Local stand-in |
+|---|---|
+| Azure Database for PostgreSQL | `postgres:16` container |
+| Azure Cache for Redis | `redis:7` container |
+| Blob Storage | Azurite (Microsoft's storage emulator) |
+| Communication Services email | Mailpit (catches every email, has a web inbox) |
+
+## Start
+
+You need Docker Desktop and nothing else.
+
+```bash
+docker compose up --build
+```
+
+The first build takes a few minutes. Database migrations run each time the API starts.
+
+| What | URL |
+|---|---|
+| Web app | http://localhost:5173 |
+| API docs (Swagger) | http://localhost:8000/docs |
+| Health check | http://localhost:8000/health |
+| Mailpit inbox (invite emails) | http://localhost:8025 |
+
+The API and web containers mount the source folders and reload when files change.
+
+Stop with `docker compose down`. Add `-v` to also delete the database, uploaded files and `node_modules` volumes.
+
+## Configuration
+
+Every setting has a working default in [docker-compose.yml](docker-compose.yml). To override one, copy [.env.example](.env.example) to `.env` and edit it. `.env` is git-ignored.
+
+The product name is set in one place on each side: `APP_NAME` in [api/app/config.py](api/app/config.py) and [web/src/config.ts](web/src/config.ts).
+
+## Tests
+
+```bash
+docker compose run --rm api pytest
+```
+
+The tests run against a separate `testhub_test` database and Redis db 1, so they never touch your dev data. Mailpit must be running, because the invite test reads the email from its API. The suite covers:
+
+- **Auth:** sign up, log in, log out, deactivated users, password change.
+- **Tenant isolation:** checked through the API and also with direct SQL as the restricted database role.
+- **Permission matrix:** every project route × admin / Lead / Tester / non-member.
+- **Invites:** the full flow, including the email arriving in Mailpit.
+- **Key counter:** parallel project creates get gap-free numbers.
+- **Soft delete.**
+- **Attachments:** a real upload to Azurite and download back.
+- **CSRF:** the Origin check.
+
+Web type-check and production build:
+
+```bash
+docker compose exec web npx tsc --noEmit
+docker compose exec web npx vite build
+```
+
+## How it works (short version)
+
+- **Multi-tenancy:** every tenant table has `org_id`, protected by Postgres row-level security.
+  - The API's normal connection uses the `testhub_app` role, which has no superuser or BYPASSRLS rights, and sets `app.org_id` for each transaction.
+  - The owner connection is used only where the org isn't known yet: sign-up, login and invite acceptance.
+- **Sessions:** a random ID in Redis with a 14-day sliding expiry, sent as an HttpOnly, SameSite=Lax cookie. Requests that change data must send an `Origin` that is in `CORS_ORIGINS`.
+- **Permissions:** roles hold `area.action` strings such as `test_case.edit`, and a user has one role per project. Org admins pass every check. Non-members get 404 and members without the permission get 403. The web app hides what you can't do, and the API enforces it either way.
+- **Seeded roles:** each new org gets **Tester** (view projects, test cases and test runs) and **Lead** (view and edit everything). Admins can edit both or add new ones under Admin › Roles.
+
+## Gate A: manual check
+
+1. Open http://localhost:5173 and choose **Create an organization**. You are signed in as its admin.
+2. Choose **Create › Project**, enter a name (a key such as `MM` is suggested), and create it.
+3. Go to **Admin › Users › Invite user**, enter an email, add the project with the **Tester** role, and send.
+4. Open http://localhost:8025, open the invite email, and copy the link into a **private window**. Set a name and password.
+5. As the Tester, check that:
+   - only that project is visible;
+   - there is no Create menu, no Admin section, and no project settings button;
+   - calling the edit API directly is refused. In the browser console, run:
+     ```js
+     fetch("/api/v1/projects/<project id from the URL>", {method: "PATCH", headers: {"Content-Type": "application/json"}, body: '{"name":"x"}'}).then(r => r.status)
+     ```
+     It returns `403`.
+6. Back in the admin window, open the project. The activity list shows the project being created, the invite being sent, and the Tester joining.
+
+## Not in Phase 0 yet
+
+| Item | Comes in |
+|---|---|
+| Test cases, suites, test runs, results | Phase 1 |
+| Background worker and Service Bus emulator (emails are sent directly for now), recycle bin and restore, global search | Phase 2 |
+| API tokens and `cli/` for automation results | Phase 3 |
+| SSO, Bicep files in `infra/` | Phase 4 / when an Azure account exists |
+
+## Moving to Azure later
+
+Point these `.env` values at the Azure resources. No code changes are needed.
+
+- `DATABASE_URL_OWNER` and `DATABASE_URL_APP`: in compose these are built from the `POSTGRES_*` and `APP_DB_*` values with host `db`. For Azure, set both URLs directly on the API. Create the `testhub_app` role the same way [docker/postgres/init.sh](docker/postgres/init.sh) does.
+- `REDIS_URL`: use `rediss://…` for Azure Cache.
+- `STORAGE_CONNECTION_STRING`, and set `BLOB_PUBLIC_ENDPOINT` to the account's blob URL.
+- `SMTP_*`: Azure Communication Services supports SMTP.
+- `WEB_URL`, `CORS_ORIGINS`, and `COOKIE_SECURE=true`.

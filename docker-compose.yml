@@ -1,0 +1,99 @@
+name: testhub
+
+x-api-env: &api-env
+  APP_NAME: ${APP_NAME:-TestHub}
+  DATABASE_URL_OWNER: postgresql+asyncpg://${POSTGRES_USER:-testhub}:${POSTGRES_PASSWORD:-testhub}@db:5432/${POSTGRES_DB:-testhub}
+  DATABASE_URL_APP: postgresql+asyncpg://${APP_DB_ROLE:-testhub_app}:${APP_DB_PASSWORD:-testhub_app}@db:5432/${POSTGRES_DB:-testhub}
+  APP_DB_ROLE: ${APP_DB_ROLE:-testhub_app}
+  REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+  STORAGE_CONNECTION_STRING: ${STORAGE_CONNECTION_STRING:-DefaultEndpointsProtocol=http;AccountName=devstoreaccount1;AccountKey=Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==;BlobEndpoint=http://azurite:10000/devstoreaccount1;}
+  BLOB_PUBLIC_ENDPOINT: ${BLOB_PUBLIC_ENDPOINT:-http://localhost:10000/devstoreaccount1}
+  STORAGE_CONTAINER: ${STORAGE_CONTAINER:-attachments}
+  SMTP_HOST: ${SMTP_HOST:-mailpit}
+  SMTP_PORT: ${SMTP_PORT:-1025}
+  EMAIL_FROM: ${EMAIL_FROM:-TestHub <no-reply@testhub.local>}
+  WEB_URL: ${WEB_URL:-http://localhost:5173}
+  CORS_ORIGINS: ${CORS_ORIGINS:-["http://localhost:5173"]}
+  COOKIE_SECURE: ${COOKIE_SECURE:-false}
+  # Test database (used only by `docker compose run --rm api pytest`)
+  TEST_DATABASE_URL_OWNER: postgresql+asyncpg://${POSTGRES_USER:-testhub}:${POSTGRES_PASSWORD:-testhub}@db:5432/${POSTGRES_DB:-testhub}_test
+  TEST_DATABASE_URL_APP: postgresql+asyncpg://${APP_DB_ROLE:-testhub_app}:${APP_DB_PASSWORD:-testhub_app}@db:5432/${POSTGRES_DB:-testhub}_test
+  MAILPIT_API_URL: http://mailpit:8025
+  # Reliable file watching on Windows bind mounts
+  WATCHFILES_FORCE_POLLING: "true"
+
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-testhub}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-testhub}
+      POSTGRES_DB: ${POSTGRES_DB:-testhub}
+      APP_DB_ROLE: ${APP_DB_ROLE:-testhub_app}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:-testhub_app}
+    ports: ["5432:5432"]
+    volumes:
+      - db-data:/var/lib/postgresql/data
+      - ./docker/postgres/init.sh:/docker-entrypoint-initdb.d/10-init.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-testhub} -d ${POSTGRES_DB:-testhub}"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    ports: ["6379:6379"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  azurite:
+    image: mcr.microsoft.com/azure-storage/azurite
+    command: azurite-blob --blobHost 0.0.0.0 --blobPort 10000 --location /data --loose --skipApiVersionCheck
+    ports: ["10000:10000"]
+    volumes:
+      - azurite-data:/data
+
+  mailpit:
+    image: axllent/mailpit
+    ports:
+      - "1025:1025"
+      - "8025:8025"
+
+  api:
+    build: ./api
+    environment: *api-env
+    command: sh -c "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload"
+    ports: ["8000:8000"]
+    volumes:
+      - ./api:/app
+    depends_on:
+      db: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      azurite: { condition: service_started }
+      mailpit: { condition: service_started }
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  web:
+    build: ./web
+    environment:
+      API_PROXY_TARGET: http://api:8000
+      CHOKIDAR_USEPOLLING: "true"
+    ports: ["5173:5173"]
+    volumes:
+      - ./web:/app
+      - web-node-modules:/app/node_modules
+    depends_on:
+      - api
+
+volumes:
+  db-data:
+  azurite-data:
+  web-node-modules:

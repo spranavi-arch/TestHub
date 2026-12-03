@@ -1,0 +1,86 @@
+@import "tailwindcss";
+
+/* Dark mode follows a `.dark` class on <html> (set from the user's theme preference). */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* Design tokens: components use these semantic names, never raw colours. */
+@theme inline {
+  --color-bg: var(--th-bg);
+  --color-surface: var(--th-surface);
+  --color-surface-2: var(--th-surface-2);
+  --color-border: var(--th-border);
+  --color-fg: var(--th-fg);
+  --color-muted: var(--th-muted);
+  --color-brand: var(--th-brand);
+  --color-brand-hover: var(--th-brand-hover);
+  --color-brand-soft: var(--th-brand-soft);
+  --color-on-brand: var(--th-on-brand);
+  --color-danger: var(--th-danger);
+  --color-danger-soft: var(--th-danger-soft);
+  --color-sidebar: var(--th-sidebar);
+  --color-sidebar-fg: var(--th-sidebar-fg);
+  --color-sidebar-muted: var(--th-sidebar-muted);
+  --color-sidebar-hover: var(--th-sidebar-hover);
+  --color-sidebar-active: var(--th-sidebar-active);
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+:root {
+  --th-bg: #f3f5f7;
+  --th-surface: #ffffff;
+  --th-surface-2: #f8fafb;
+  --th-border: #e1e6ea;
+  --th-fg: #0f1b20;
+  --th-muted: #5b6b73;
+  --th-brand: #0f766e;
+  --th-brand-hover: #115e59;
+  --th-brand-soft: #d5f5ef;
+  --th-on-brand: #ffffff;
+  --th-danger: #c62828;
+  --th-danger-soft: #fdecec;
+  --th-sidebar: #0e1a1d;
+  --th-sidebar-fg: #e3ecee;
+  --th-sidebar-muted: #8fa3a8;
+  --th-sidebar-hover: #17282c;
+  --th-sidebar-active: #134e4a;
+  color-scheme: light;
+}
+
+.dark {
+  --th-bg: #0a1114;
+  --th-surface: #111b1f;
+  --th-surface-2: #152227;
+  --th-border: #24353b;
+  --th-fg: #e4ecee;
+  --th-muted: #93a6ab;
+  --th-brand: #2dd4bf;
+  --th-brand-hover: #5eead4;
+  --th-brand-soft: #123c38;
+  --th-on-brand: #04201d;
+  --th-danger: #f87171;
+  --th-danger-soft: #3a1717;
+  --th-sidebar: #070d0f;
+  --th-sidebar-fg: #e3ecee;
+  --th-sidebar-muted: #7f9398;
+  --th-sidebar-hover: #12201f;
+  --th-sidebar-active: #123c38;
+  color-scheme: dark;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  background: var(--color-bg);
+  color: var(--color-fg);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-brand);
+  outline-offset: 2px;
+}

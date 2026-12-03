@@ -1,0 +1,37 @@
+import { createBrowserRouter, Navigate } from "react-router";
+
+import { AppShell } from "./layout/AppShell";
+import { RequireAuth } from "./layout/RequireAuth";
+import { AdminRoles } from "./pages/admin/Roles";
+import { AdminUsers } from "./pages/admin/Users";
+import { AcceptInvite } from "./pages/auth/AcceptInvite";
+import { Login } from "./pages/auth/Login";
+import { Signup } from "./pages/auth/Signup";
+import { MyWork } from "./pages/MyWork";
+import { Profile } from "./pages/Profile";
+import { ProjectHome } from "./pages/project/ProjectHome";
+import { Projects } from "./pages/Projects";
+
+export const router = createBrowserRouter([
+  { path: "/login", element: <Login /> },
+  { path: "/signup", element: <Signup /> },
+  { path: "/invite/:token", element: <AcceptInvite /> },
+  {
+    path: "/",
+    element: (
+      <RequireAuth>
+        <AppShell />
+      </RequireAuth>
+    ),
+    children: [
+      { index: true, element: <Navigate to="/projects" replace /> },
+      { path: "my-work", element: <MyWork /> },
+      { path: "projects", element: <Projects /> },
+      { path: "projects/:projectId", element: <ProjectHome /> },
+      { path: "admin/users", element: <AdminUsers /> },
+      { path: "admin/roles", element: <AdminRoles /> },
+      { path: "profile", element: <Profile /> },
+      { path: "*", element: <Navigate to="/projects" replace /> },
+    ],
+  },
+]);
