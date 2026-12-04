@@ -1,7 +1,6 @@
 """MCP tools for the test case repository: suites, sections and cases."""
 
-from datetime import date
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any
 
 from mcp.server.mcpserver import Context
 from mcp.server.mcpserver.exceptions import ToolError
@@ -10,8 +9,7 @@ from pydantic import Field
 from app.mcp import resolve
 from app.mcp.client import Api
 from app.mcp.common import (
-    DELETE, READ, WRITE, OptionalProject, Priority, ProjectRef, RunRef, StepsArg, counts, dump, mcp, perms,
-    run_brief, run_case_brief, steps_body,
+    READ, WRITE, Priority, ProjectRef, StepsArg, dump, mcp, steps_body,
 )
 
 __all__: list[str] = []
@@ -139,26 +137,6 @@ async def update_section(
     return f"Saved section {suite_name} / {out['name']}."
 
 
-@mcp.tool(annotations=DELETE, structured_output=False)
-async def delete_suite(project: ProjectRef, suite: Annotated[str, Field(description="Suite name")], ctx: Context) -> str:
-    """Move a suite, with all its sections and test cases, to the recycle bin. An admin can restore it."""
-    api = Api.from_ctx(ctx)
-    proj = await resolve.project(api, project)
-    s = resolve.suite_in(await resolve.suites(api, proj["id"]), suite)
-    await api.request("DELETE", f"/suites/{s['id']}")
-    return f"Moved suite {s['name']} ({s['case_count']} test cases) to the recycle bin."
-
-
-@mcp.tool(annotations=DELETE, structured_output=False)
-async def delete_section(project: ProjectRef, section: SectionRef, ctx: Context) -> str:
-    """Move a section, with its test cases, to the recycle bin. An admin can restore it."""
-    api = Api.from_ctx(ctx)
-    proj = await resolve.project(api, project)
-    suite, sec = await resolve.section_ref(api, proj["id"], section)
-    await api.request("DELETE", f"/sections/{sec['id']}")
-    return f"Moved section {suite['name']} / {sec['name']} ({sec['case_count']} test cases) to the recycle bin."
-
-
 # ------------------------------------------------------------------ cases
 @mcp.tool(annotations=WRITE, structured_output=False)
 async def create_case(
@@ -284,15 +262,6 @@ async def bulk_update_cases(
     if not done:
         raise ToolError("Nothing to change: give a priority, a case type, automated, or a section to move to.")
     return f"{len(ids)} test case{'' if len(ids) == 1 else 's'} {', '.join(done)}."
-
-
-@mcp.tool(annotations=DELETE, structured_output=False)
-async def delete_cases(case_keys: CaseKeys, ctx: Context) -> str:
-    """Move test cases to the recycle bin. An admin can restore them."""
-    api = Api.from_ctx(ctx)
-    proj, cases = await _cases_in_one_project(api, case_keys)
-    await api.post(f"/projects/{proj['id']}/cases/bulk", {"ids": [c["id"] for c in cases], "action": "delete"})
-    return f"Moved {', '.join(c['key'] for c in cases)} to the recycle bin."
 
 
 @mcp.tool(annotations=READ, structured_output=False)

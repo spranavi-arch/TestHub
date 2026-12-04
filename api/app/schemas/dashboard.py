@@ -107,6 +107,31 @@ class SuiteFailure(BaseModel):
     rate: float  # 0..100, one decimal
 
 
+class LabelCount(BaseModel):
+    label: str
+    count: int
+
+
+class SuiteAutomation(BaseModel):
+    suite_id: uuid.UUID
+    suite_name: str
+    cases: int
+    automated: int
+
+
+class RepositoryStats(BaseModel):
+    """Live test cases in the project (4C): automation and coverage."""
+
+    cases: int
+    automated: int
+    percent_automated: int
+    by_priority: list[LabelCount]  # critical, high, medium, low (all four, even when 0)
+    by_type: list[LabelCount]  # most cases first; "No type" for cases without one
+    by_suite: list[SuiteAutomation]  # in suite order
+    requirements: int | None = None  # None when the viewer can't see requirements
+    uncovered_requirements: int | None = None  # requirements with no linked test cases
+
+
 class ProjectDashboard(BaseModel):
     days: int
     since: date
@@ -115,6 +140,7 @@ class ProjectDashboard(BaseModel):
     status_breakdown: list[StatusCount]
     workload: list[PersonWork]
     failure_by_suite: list[SuiteFailure]
+    repository: RepositoryStats | None = None
 
 
 class MatrixRun(BaseModel):
@@ -131,6 +157,7 @@ class MatrixRow(BaseModel):
     suite_name: str
     cells: list[uuid.UUID | None]  # status per run, in the order of `runs`
     failures: int
+    flaky: bool = False  # both passed and failed within the shown runs
 
 
 class ExecutionMatrix(BaseModel):
@@ -138,6 +165,40 @@ class ExecutionMatrix(BaseModel):
     rows: list[MatrixRow]
     total_cases: int  # before the 200-row cap
     limited: bool
+    flaky_cases: int = 0  # among all cases in the shown runs, before filters
+
+
+# ------------------------------------------------------------------ 4C: all-projects overview
+class ProjectOverviewRow(BaseModel):
+    project_id: uuid.UUID
+    key: str
+    name: str
+    cases: int
+    automated: int
+    percent_automated: int
+    active_runs: int
+    overdue_runs: int
+    results: int  # recorded in the range
+    passed: int
+    failed: int
+    percent_passed: int | None  # None when there are no results in the range
+    open_issues: int
+
+
+class PersonOverviewRow(BaseModel):
+    user_id: uuid.UUID
+    name: str
+    results: int  # recorded in the range, across the shown projects
+    remaining: int  # cases assigned to them in active runs whose status is not final yet (untested, retest)
+    remaining_estimate_minutes: int  # estimate of those cases
+    projects: int  # projects where they recorded results or have remaining work
+
+
+class OverviewOut(BaseModel):
+    days: int
+    since: date
+    projects: list[ProjectOverviewRow]
+    people: list[PersonOverviewRow]
 
 
 # ------------------------------------------------------------------ 2D: run dashboard additions

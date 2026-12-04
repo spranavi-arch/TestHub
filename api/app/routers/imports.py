@@ -250,7 +250,7 @@ async def export_cases(
         ["ID", "Suite", "Section", "Title", "Type", "Priority", "Estimate", "Preconditions", "Steps", "Expected",
          "External ID", "Automation ID", "References", "Automated", "User story", *[f.name for f in fields]]
     )
-    base = await case_list_query(db, project.id, suite_id, section_id, type_id, priority, q, cf, automated)
+    base = await case_list_query(db, project.id, suite_id, section_id, type_id, priority, q, cf, automated, project.key)
     query = (
         base.add_columns(TestSuite.name, Section.name, TestCaseVersion)
         .join(TestCaseVersion, (TestCaseVersion.case_id == TestCase.id) & (TestCaseVersion.version_no == TestCase.version_no))

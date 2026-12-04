@@ -19,6 +19,7 @@ from app.core.permissions import Access, check_access, load_for, require_access
 from app.core.richtext import clean_html
 from app.core.runs import run_key
 from app.core.tenancy import get_current_user, get_db
+from app.core.text_search import html_text, key_number, like
 from app.core.tracking import add_issue_event, check_issue_assignee, create_issue, issue_key, notify_issue_assigned
 from app.models import Issue, IssueEvent, Result, ResultIssue, RunCase, TestCase, TestCaseVersion, TestRun, User
 from app.routers.runs import _need_to_know, _result
@@ -26,6 +27,7 @@ from app.schemas.tracking import (
     ISSUE_STATUSES,
     IssueCreate,
     IssueDetail,
+    IssueBulk,
     IssueEventOut,
     IssueOut,
     IssuePage,
@@ -80,7 +82,7 @@ def _out(row, project_key: str) -> IssueOut:
         id=issue.id, key=issue_key(project_key, issue.number), number=issue.number, project_id=issue.project_id,
         title=issue.title, status=issue.status, priority=issue.priority, assignee_id=issue.assignee_id,
         assignee_name=assignee, reporter_id=issue.reporter_id, reporter_name=reporter, due_date=issue.due_date,
-        created_at=issue.created_at, updated_at=issue.updated_at, result_count=count or 0,
+        estimate_minutes=issue.estimate_minutes, time_spent_minutes=issue.time_spent_minutes, created_at=issue.created_at, updated_at=issue.updated_at, result_count=count or 0,
     )
 
 
@@ -169,10 +171,10 @@ async def list_issues(
         query = query.where(Issue.reporter_id == reporter_id)
     if q and q.strip():
         term = q.strip()
-        number = term.rsplit("-", 1)[-1].lstrip("Ii")
-        conditions = [Issue.title.ilike(f"%{term}%"), Issue.description.ilike(f"%{term}%")]
-        if number.isdigit():
-            conditions.append(Issue.number == int(number))
+        number = key_number(term, access.project.key, "I")
+        conditions = [Issue.title.ilike(like(term)), html_text(Issue.description).ilike(like(term))]
+        if number is not None:
+            conditions.append(Issue.number == number)
         query = query.where(or_(*conditions))
     total = await db.scalar(select(func.count()).select_from(query.subquery())) or 0
     order = SORTS[sort]
@@ -225,6 +227,9 @@ async def update_issue(
             event["priority"] = {"from": issue.priority, "to": changed["priority"]}
         if "due_date" in changed:
             event["due_date"] = changed["due_date"].isoformat() if changed["due_date"] else None
+        for k in ("estimate_minutes", "time_spent_minutes"):
+            if k in changed:
+                event[k] = changed[k]
         for k, v in changed.items():
             setattr(issue, k, v)
         issue.updated_at = datetime.now(UTC)
@@ -258,6 +263,32 @@ async def delete_issue(issue_id: uuid.UUID, user: User = Depends(get_current_use
     issue.deleted_at = datetime.now(UTC)
     await _log(db, user, issue.project_id, "issue.deleted", issue)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post("/projects/{project_id}/issues/bulk")
+async def bulk_issues(
+    body: IssueBulk,
+    access: Access = Depends(require_access("issue.delete")),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Move several issues to the recycle bin. One activity entry per issue, so the bin shows who deleted each."""
+    ids = list(dict.fromkeys(body.ids))
+    issues = (
+        await db.scalars(
+            select(Issue)
+            .where(Issue.id.in_(ids), Issue.project_id == access.project.id, Issue.deleted_at.is_(None))
+            .order_by(Issue.number)
+            .with_for_update()
+        )
+    ).all()
+    if len(issues) != len(ids):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Some of these issues don't exist or were already deleted")
+    now = datetime.now(UTC)
+    for issue in issues:
+        issue.deleted_at = now
+        await _log(db, user, issue.project_id, "issue.deleted", issue)
+    return {"count": len(issues)}
 
 
 # ------------------------------------------------------------------ issues on results

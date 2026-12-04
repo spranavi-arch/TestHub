@@ -1,17 +1,15 @@
 """MCP read tools: projects, cases, runs, issues, requirements, my work."""
 
-from datetime import date
 from typing import Annotated, Any, Literal
 
 from mcp.server.mcpserver import Context
-from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import Field
 
 from app.mcp import resolve
 from app.mcp.client import Api
 from app.mcp.common import (
-    DELETE, READ, WRITE, OptionalProject, Priority, ProjectRef, RunRef, StepsArg, counts, dump, mcp, perms,
-    run_brief, run_case_brief, steps_body,
+    READ, OptionalProject, Priority, ProjectRef, RunRef, counts, dump, mcp, perms,
+    run_brief, run_case_brief,
 )
 
 __all__: list[str] = []
@@ -60,6 +58,16 @@ async def project_summary(project: ProjectRef, ctx: Context) -> str:
             for s in d["failure_by_suite"]
         ]
         out["workload"] = d["workload"]
+        repo = d.get("repository")
+        if repo:
+            out["test_cases"] = {
+                "total": repo["cases"],
+                "automated": repo["automated"],
+                "automated_percent": repo["percent_automated"],
+                "by_priority": {c["label"]: c["count"] for c in repo["by_priority"]},
+            }
+            if repo.get("requirements") is not None:
+                out["requirements"] = {"total": repo["requirements"], "without_test_cases": repo["uncovered_requirements"]}
     if "test_run.view" in perms(proj):
         runs = await api.get(f"/projects/{proj['id']}/runs")
         out["active_runs"] = [await run_brief(api, r) for r in runs if not r["is_locked"]][:20]
@@ -105,8 +113,7 @@ async def search_cases(
     )
 
 
-@mcp.tool(annotations=READ, structured_output=False)
-async def get_case(key: Annotated[str, Field(description="Test case key, like MM-12")], ctx: Context) -> str:
+async def show_case(key: Annotated[str, Field(description="Test case key, like MM-12")], ctx: Context) -> str:
     """A test case in full: preconditions, steps, expected results, references and linked requirements."""
     api = Api.from_ctx(ctx)
     c = await resolve.case(api, key)
@@ -246,6 +253,84 @@ async def failures(ctx: Context, project: OptionalProject = None, run: RunRef = 
 
 
 @mcp.tool(annotations=READ, structured_output=False)
+async def flaky_tests(
+    project: ProjectRef,
+    ctx: Context,
+    runs: Annotated[int, Field(ge=1, le=20, description="How many of the latest runs to look at")] = 10,
+) -> str:
+    """Flaky test cases: cases that both passed and failed across a project's latest runs, with their results
+    run by run (oldest first)."""
+    api = Api.from_ctx(ctx)
+    proj = await resolve.project(api, project)
+    if "dashboard.view" not in perms(proj):
+        return f"You need Dashboard › View in {proj['name']} to see flaky tests."
+    m = await api.get(f"/projects/{proj['id']}/dashboard/matrix", runs=runs, flaky_only=True)
+    if not m["rows"]:
+        return f"No flaky test cases in the last {len(m['runs'])} runs of {proj['name']}."
+    names = {sid: s["name"] for sid, s in (await api.statuses()).items()}
+    run_keys = [r["key"] for r in m["runs"]]
+    return dump(
+        {
+            "runs": run_keys,
+            "flaky": m["total_cases"],
+            "cases": [
+                {
+                    "key": r["key"],
+                    "title": r["title"],
+                    "suite": r["suite_name"],
+                    "failures": r["failures"],
+                    "results": " ".join(names.get(c, "?") if c else "-" for c in r["cells"]),
+                }
+                for r in m["rows"][:50]
+            ],
+        }
+    )
+
+
+@mcp.tool(annotations=READ, structured_output=False)
+async def compare_projects(
+    ctx: Context,
+    days: Annotated[int, Field(ge=1, le=366, description="Look back this many days for results")] = 30,
+) -> str:
+    """Compare every project you can see a dashboard for: test cases and automation, active and overdue runs,
+    results and pass rate in the period, open issues. Also each person's results and remaining assigned work
+    across those projects."""
+    api = Api.from_ctx(ctx)
+    o = await api.get("/overview", days=days)
+    if not o["projects"]:
+        return "You don't have Dashboard › View in any project."
+    return dump(
+        {
+            "since": o["since"],
+            "projects": [
+                {
+                    "project": f"{p['name']} ({p['key']})",
+                    "cases": p["cases"],
+                    "automated_percent": p["percent_automated"],
+                    "active_runs": p["active_runs"],
+                    "overdue_runs": p["overdue_runs"],
+                    "results": p["results"],
+                    "passed_percent": p["percent_passed"],
+                    "failed": p["failed"],
+                    "open_issues": p["open_issues"],
+                }
+                for p in o["projects"]
+            ],
+            "people": [
+                {
+                    "name": r["name"],
+                    "results": r["results"],
+                    "remaining_cases": r["remaining"],
+                    "remaining_estimate_minutes": r["remaining_estimate_minutes"],
+                    "projects": r["projects"],
+                }
+                for r in o["people"]
+            ],
+        }
+    )
+
+
+@mcp.tool(annotations=READ, structured_output=False)
 async def list_issues(
     project: ProjectRef,
     ctx: Context,
@@ -281,6 +366,7 @@ async def list_issues(
                     "reporter": i["reporter_name"],
                     "due": i["due_date"],
                     "linked_results": i["result_count"],
+                    **{k: i[k] for k in ("estimate_minutes", "time_spent_minutes") if i[k] is not None},
                 }
                 for i in page["items"]
             ],
@@ -288,8 +374,7 @@ async def list_issues(
     )
 
 
-@mcp.tool(annotations=READ, structured_output=False)
-async def get_issue(key: Annotated[str, Field(description="Issue key, like MM-I3")], ctx: Context) -> str:
+async def show_issue(key: Annotated[str, Field(description="Issue key, like MM-I3")], ctx: Context) -> str:
     """An issue in full, with the test results it is linked to and its history."""
     api = Api.from_ctx(ctx)
     i = await resolve.issue(api, key)
@@ -303,7 +388,10 @@ async def get_issue(key: Annotated[str, Field(description="Issue key, like MM-I3
             "assignee": d["assignee_name"],
             "reporter": d["reporter_name"],
             "due": d["due_date"],
+            "estimate_minutes": d["estimate_minutes"],
+            "time_spent_minutes": d["time_spent_minutes"],
             "description": d["description"],
+            "files": [f["filename"] for f in await api.get("/attachments", owner_type="issue", owner_id=d["id"])],
             "linked_results": [
                 {
                     "run": f"{x['run_key']} {x['run_name']}",
@@ -324,11 +412,12 @@ async def list_requirements(
     project: ProjectRef,
     ctx: Context,
     query: Annotated[str | None, Field(description="Words in the name, or a requirement key")] = None,
+    uncovered_only: Annotated[bool, Field(description="Only requirements with no linked test cases")] = False,
 ) -> str:
     """List a project's requirements with their test coverage status."""
     api = Api.from_ctx(ctx)
     proj = await resolve.project(api, project)
-    rows = await api.get(f"/projects/{proj['id']}/requirements", q=query)
+    rows = await api.get(f"/projects/{proj['id']}/requirements", q=query, uncovered=uncovered_only or None)
     return dump(
         [
             {
@@ -344,8 +433,7 @@ async def list_requirements(
     )
 
 
-@mcp.tool(annotations=READ, structured_output=False)
-async def get_requirement(key: Annotated[str, Field(description="Requirement key, like MM-Q4")], ctx: Context) -> str:
+async def show_requirement(key: Annotated[str, Field(description="Requirement key, like MM-Q4")], ctx: Context) -> str:
     """A requirement with the test cases that cover it and each case's latest result."""
     api = Api.from_ctx(ctx)
     r = await resolve.requirement(api, key)
@@ -405,7 +493,10 @@ async def my_work(ctx: Context) -> str:
 
 @mcp.tool(annotations=READ, structured_output=False)
 async def list_statuses(ctx: Context) -> str:
-    """The result statuses used in this organisation, in display order. Final statuses count as completed."""
+    """The result statuses used in this organisation, in display order. Final statuses count as completed.
+    Custom statuses (added by an admin) never count as passed or failed."""
     api = Api.from_ctx(ctx)
-    statuses = sorted((await api.statuses()).values(), key=lambda s: s["position"])
-    return dump([{"name": s["name"], "final": s["is_final"]} for s in statuses])
+    statuses = sorted((s for s in (await api.statuses()).values() if s["is_active"]), key=lambda s: s["position"])
+    return dump(
+        [{"name": s["name"], "final": s["is_final"]} | ({"custom": True} if s["slot"] > 5 else {}) for s in statuses]
+    )

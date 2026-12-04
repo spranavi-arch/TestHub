@@ -2,12 +2,14 @@ import {
   keepPreviousData,
   useInfiniteQuery,
   useQuery,
+  useQueryClient,
 } from "@tanstack/react-query";
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
 
 import { api } from "./client";
 import type {
   ApiTokenInfo,
+  ProjectPerson,
   SearchResult,
   Activity,
   ExecutionMatrix,
@@ -22,6 +24,7 @@ import type {
   MyWork,
   Onboarding,
   OrgSettings,
+  Overview,
   RunDashboard,
   ResultStatus,
   Run,
@@ -60,6 +63,7 @@ export const keys = {
   projects: ["projects"] as const,
   project: (id: string) => ["projects", id] as const,
   members: (id: string) => ["projects", id, "members"] as const,
+  people: (id: string) => ["projects", id, "people"] as const,
   activity: (id: string) => ["projects", id, "activity"] as const,
   roles: ["roles"] as const,
   permissions: ["permissions"] as const,
@@ -110,6 +114,8 @@ export const keys = {
   comments: (ownerType: string, ownerId: string) =>
     ["comments", ownerType, ownerId] as const,
   notifications: ["me", "notifications"] as const,
+  // Under `notifications`, so invalidating the list (e.g. after mark-read) refreshes it too.
+  notificationSummary: ["me", "notifications", "summary"] as const,
   notificationPrefs: ["me", "notification-preferences"] as const,
   recycleBin: ["admin", "recycle-bin"] as const,
   tokens: ["me", "tokens"] as const,
@@ -117,6 +123,7 @@ export const keys = {
     ["projects", id, "dashboard", days] as const,
   matrix: (id: string, params: Record<string, unknown>) =>
     ["projects", id, "dashboard", "matrix", params] as const,
+  overview: (days: number) => ["overview", days] as const,
 };
 
 export const useMe = () =>
@@ -143,6 +150,13 @@ export const useMembers = (id: string) =>
   useQuery({
     queryKey: keys.members(id),
     queryFn: () => api<Member[]>(`/projects/${id}/members`),
+  });
+
+/** Members plus admins: for "person" filters and issue assignees (admins work in every project). */
+export const useProjectPeople = (id: string) =>
+  useQuery({
+    queryKey: keys.people(id),
+    queryFn: () => api<ProjectPerson[]>(`/projects/${id}/people`),
   });
 
 export const useActivity = (id: string) =>
@@ -287,14 +301,18 @@ export const useAttachments = (ownerType: string, ownerId: string | null) =>
 export const useStatuses = () =>
   useQuery({
     queryKey: keys.statuses,
-    queryFn: () => api<ResultStatus[]>("/result-statuses"),
+    queryFn: () => api<ResultStatus[]>("/result-statuses?all=true"),
     staleTime: 60_000,
   });
 
 /** Status lookup by id, plus the ordered list. */
+/** `list`: statuses people can pick (active). `byId`: every status, so old results keep their name. */
 export function useStatusMap() {
   const { data = [] } = useStatuses();
-  return { list: data, byId: new Map(data.map((s) => [s.id, s])) };
+  return {
+    list: data.filter((s) => s.is_active),
+    byId: new Map(data.map((s) => [s.id, s])),
+  };
 }
 
 export const useOrgSettings = () =>
@@ -521,11 +539,12 @@ export const useIssue = (id: string | null) =>
 
 export function useRequirements(
   projectId: string,
-  params: { q?: string; tags?: string[] } = {},
+  params: { q?: string; tags?: string[]; uncovered?: boolean } = {},
 ) {
   const search = new URLSearchParams();
   if (params.q) search.set("q", params.q);
   for (const t of params.tags ?? []) search.append("tag", t);
+  if (params.uncovered) search.set("uncovered", "true");
   return useQuery({
     queryKey: keys.requirementList(projectId, { ...params }),
     queryFn: () =>
@@ -550,13 +569,49 @@ export const useComments = (ownerType: CommentOwner, ownerId: string) =>
   });
 
 /** Polled every 30 seconds (no websockets yet). */
-export const useNotifications = () =>
+/** Polled every 30 s while the tab is visible: just the unread count and the newest time. */
+export const useNotificationSummary = () =>
   useQuery({
-    queryKey: keys.notifications,
-    queryFn: () => api<NotificationList>("/me/notifications?limit=30"),
+    queryKey: keys.notificationSummary,
+    queryFn: () =>
+      api<{ unread: number; latest_at: string | null }>(
+        "/me/notifications/summary",
+      ),
     refetchInterval: 30_000,
     refetchIntervalInBackground: false,
   });
+
+/** The latest 30 notifications. Fetched again only when the summary shows something changed. */
+export function useNotifications() {
+  const queryClient = useQueryClient();
+  const summaryQuery = useNotificationSummary();
+  const summary = summaryQuery.data;
+  const summaryAt = summaryQuery.dataUpdatedAt;
+  const list = useQuery({
+    queryKey: keys.notifications,
+    queryFn: () => api<NotificationList>("/me/notifications?limit=30"),
+    staleTime: Infinity,
+    refetchOnWindowFocus: false,
+  });
+  const data = list.data;
+  const listAt = list.dataUpdatedAt;
+  useEffect(() => {
+    // Only a summary fetched after the list can tell us the list is out of date (no refetch loops).
+    if (!summary || !data || list.isFetching || summaryAt <= listAt) return;
+    const newest = data.items[0]?.created_at ?? null;
+    const sameTime =
+      (newest === null && summary.latest_at === null) ||
+      (newest !== null &&
+        summary.latest_at !== null &&
+        Date.parse(newest) === Date.parse(summary.latest_at));
+    if (!sameTime || data.unread !== summary.unread)
+      queryClient.invalidateQueries({
+        queryKey: keys.notifications,
+        exact: true,
+      });
+  }, [summary, data, list.isFetching, summaryAt, listAt, queryClient]);
+  return list;
+}
 
 export const useNotificationPrefs = () =>
   useQuery({
@@ -581,12 +636,10 @@ export const useProjectDashboard = (id: string, days: number, enabled = true) =>
 
 export function useExecutionMatrix(
   id: string,
-  params: { suite_id?: string; failing_only?: boolean },
+  params: { suite_id?: string; failing_only?: boolean; flaky_only?: boolean },
   enabled = true,
 ) {
-  const s = new URLSearchParams({ runs: "10" });
-  if (params.suite_id) s.set("suite_id", params.suite_id);
-  if (params.failing_only) s.set("failing_only", "true");
+  const s = matrixParams(params);
   return useQuery({
     queryKey: keys.matrix(id, { ...params }),
     queryFn: () =>
@@ -595,6 +648,27 @@ export function useExecutionMatrix(
     enabled,
   });
 }
+
+/** Query string shared by the matrix and its CSV download. */
+export function matrixParams(params: {
+  suite_id?: string;
+  failing_only?: boolean;
+  flaky_only?: boolean;
+}) {
+  const s = new URLSearchParams({ runs: "10" });
+  if (params.suite_id) s.set("suite_id", params.suite_id);
+  if (params.failing_only) s.set("failing_only", "true");
+  if (params.flaky_only) s.set("flaky_only", "true");
+  return s;
+}
+
+export const useOverview = (days: number, enabled = true) =>
+  useQuery({
+    queryKey: keys.overview(days),
+    queryFn: () => api<Overview>(`/overview?days=${days}`),
+    placeholderData: keepPreviousData,
+    enabled,
+  });
 
 export const useTokens = () =>
   useQuery({

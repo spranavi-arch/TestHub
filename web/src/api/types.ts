@@ -267,6 +267,7 @@ export interface ResultStatus {
   color: string;
   is_final: boolean;
   position: number;
+  is_active: boolean;
 }
 
 export interface OrgSettings {
@@ -361,6 +362,13 @@ export interface RunCaseDetail extends RunCase {
   steps: Step[];
   case_custom_values: CustomValues;
   results: RunResult[];
+}
+
+export interface ProjectPerson {
+  user_id: string;
+  name: string;
+  initials: string;
+  is_active: boolean;
 }
 
 export interface Assignee {
@@ -470,6 +478,24 @@ export interface ProjectDashboard {
     time_spent_minutes: number;
   }[];
   failure_by_suite: SuiteFailure[];
+  repository: RepositoryStats | null;
+}
+
+export interface RepositoryStats {
+  cases: number;
+  automated: number;
+  percent_automated: number;
+  by_priority: { label: string; count: number }[];
+  by_type: { label: string; count: number }[];
+  by_suite: {
+    suite_id: string;
+    suite_name: string;
+    cases: number;
+    automated: number;
+  }[];
+  /** null when you can't see requirements */
+  requirements: number | null;
+  uncovered_requirements: number | null;
 }
 
 export interface ExecutionMatrix {
@@ -481,9 +507,39 @@ export interface ExecutionMatrix {
     suite_name: string;
     cells: (string | null)[];
     failures: number;
+    flaky: boolean;
   }[];
   total_cases: number;
   limited: boolean;
+  flaky_cases: number;
+}
+
+export interface Overview {
+  days: number;
+  since: string;
+  projects: {
+    project_id: string;
+    key: string;
+    name: string;
+    cases: number;
+    automated: number;
+    percent_automated: number;
+    active_runs: number;
+    overdue_runs: number;
+    results: number;
+    passed: number;
+    failed: number;
+    percent_passed: number | null;
+    open_issues: number;
+  }[];
+  people: {
+    user_id: string;
+    name: string;
+    results: number;
+    remaining: number;
+    remaining_estimate_minutes: number;
+    projects: number;
+  }[];
 }
 
 export interface MyRun {
@@ -668,6 +724,8 @@ export interface Issue {
   reporter_id: string | null;
   reporter_name: string | null;
   due_date: string | null;
+  estimate_minutes: number | null;
+  time_spent_minutes: number | null;
   created_at: string;
   updated_at: string;
   result_count: number;

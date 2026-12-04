@@ -11,7 +11,7 @@ from app.core.permissions import check_project_permission
 from app.core.storage import download_url, upload_url
 from app.core.tenancy import get_current_user, get_db
 from app.core.runs import ensure_unlocked
-from app.models import Attachment, Result, RunCase, TestCase, TestRun, User
+from app.models import Attachment, Issue, Result, RunCase, TestCase, TestRun, User
 from app.schemas.attachments import AttachmentCreate, AttachmentDownload, AttachmentOut, AttachmentUpload
 
 router = APIRouter(prefix="/attachments", tags=["attachments"])
@@ -26,8 +26,10 @@ OWNER_PERMISSIONS = {
     # Files on a result. Anyone who can see runs can read them; only the result's author adds or
     # removes them (rule 3), and not while the run is locked (rule 8).
     "result": ("test_run.view", "test_run.view"),
+    # Files on an issue (4E): screenshots and logs.
+    "issue": ("issue.edit", "issue.view"),
 }
-MAX_FILES_PER_OWNER = {"case": 20, "result": 10}
+MAX_FILES_PER_OWNER = {"case": 20, "result": 10, "issue": 5}
 
 
 async def _owner_project(db: AsyncSession, owner_type: str, owner_id: uuid.UUID) -> uuid.UUID:
@@ -38,6 +40,11 @@ async def _owner_project(db: AsyncSession, owner_type: str, owner_id: uuid.UUID)
         )
         if project_id is None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "Test case not found")
+        return project_id
+    if owner_type == "issue":
+        project_id = await db.scalar(select(Issue.project_id).where(Issue.id == owner_id, Issue.deleted_at.is_(None)))
+        if project_id is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Issue not found")
         return project_id
     return owner_id
 
@@ -130,7 +137,7 @@ async def create_attachment(
 
 @router.get("", response_model=list[AttachmentOut])
 async def list_attachments(
-    owner_type: str = Query(pattern="^(case|result)$"),
+    owner_type: str = Query(pattern="^(case|result|issue)$"),
     owner_id: uuid.UUID = Query(),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),

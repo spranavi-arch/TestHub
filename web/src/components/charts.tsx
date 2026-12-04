@@ -1,4 +1,5 @@
 import clsx from "clsx";
+import { Download } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
 import type { ResultStatus, StatusCount } from "../api/types";
@@ -84,6 +85,21 @@ export function Card({
   );
 }
 
+/** A small "Download CSV" icon link (the server sends the file). */
+export function CsvLink({ href, label }: { href: string; label: string }) {
+  return (
+    <a
+      href={href}
+      download
+      className="inline-flex size-6 items-center justify-center rounded text-muted hover:bg-surface-2 hover:text-fg"
+      aria-label={`Download ${label} as CSV`}
+      title="Download CSV"
+    >
+      <Download className="size-3.5" aria-hidden />
+    </a>
+  );
+}
+
 /** A card with a chart and its table view, switched by a "Show as table" link. */
 export function ChartCard({
   title,
@@ -92,6 +108,7 @@ export function ChartCard({
   table,
   empty,
   className,
+  download,
 }: {
   title: string;
   subtitle?: string;
@@ -99,6 +116,8 @@ export function ChartCard({
   table: ReactNode;
   empty?: string | false;
   className?: string;
+  /** URL of the card's CSV download. */
+  download?: string;
 }) {
   const [asTable, setAsTable] = useState(false);
   return (
@@ -108,13 +127,16 @@ export function ChartCard({
       className={className}
       action={
         !empty && (
-          <button
-            type="button"
-            className="text-xs font-medium whitespace-nowrap text-brand hover:underline"
-            onClick={() => setAsTable((v) => !v)}
-          >
-            {asTable ? "Show chart" : "Show as table"}
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              className="text-xs font-medium whitespace-nowrap text-brand hover:underline"
+              onClick={() => setAsTable((v) => !v)}
+            >
+              {asTable ? "Show chart" : "Show as table"}
+            </button>
+            {download && <CsvLink href={download} label={title} />}
+          </div>
         )
       }
     >
@@ -260,4 +282,44 @@ export function shortDay(day: string) {
     month: "short",
     day: "numeric",
   }).format(new Date(y, m - 1, d));
+}
+
+export const RANGES = [7, 30, 90] as const;
+
+/** The 7 / 30 / 90 days switch. */
+export function RangeToggle({
+  days,
+  onChange,
+  busy,
+}: {
+  days: number;
+  onChange: (days: number) => void;
+  busy?: boolean;
+}) {
+  return (
+    <div
+      role="radiogroup"
+      aria-label="Date range"
+      className={clsx(
+        "inline-flex rounded-md border border-border bg-surface p-0.5",
+        busy && "opacity-70",
+      )}
+    >
+      {RANGES.map((d) => (
+        <button
+          key={d}
+          type="button"
+          role="radio"
+          aria-checked={days === d}
+          onClick={() => onChange(d)}
+          className={clsx(
+            "rounded px-3 py-1 text-xs font-medium",
+            days === d ? "bg-brand text-white" : "text-muted hover:text-fg",
+          )}
+        >
+          {d} days
+        </button>
+      ))}
+    </div>
+  );
 }

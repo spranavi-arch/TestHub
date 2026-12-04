@@ -2,7 +2,7 @@ import uuid
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.activity import changes, log_activity
@@ -11,6 +11,7 @@ from app.core.permissions import ALL_PERMISSIONS, effective_permissions, require
 from app.core.tenancy import get_current_user, get_db, require_admin
 from app.models import ActivityLog, Project, ProjectMember, Role, User
 from app.schemas.projects import (
+    ProjectPerson,
     ActivityOut,
     MemberOut,
     MembersPut,
@@ -164,6 +165,26 @@ async def _members(db: AsyncSession, project_id: uuid.UUID) -> list[MemberOut]:
         )
         for u, r in result.all()
     ]
+
+
+@router.get("/{project_id}/people", response_model=list[ProjectPerson])
+async def list_people(
+    project: Project = Depends(require("project.view")), db: AsyncSession = Depends(get_db)
+) -> list[ProjectPerson]:
+    """Members plus administrators, for filters and pickers (admins report issues and act in every project)."""
+    rows = (
+        await db.scalars(
+            select(User)
+            .where(
+                or_(
+                    User.id.in_(select(ProjectMember.user_id).where(ProjectMember.project_id == project.id)),
+                    User.is_admin,
+                )
+            )
+            .order_by(func.lower(User.name))
+        )
+    ).all()
+    return [ProjectPerson(user_id=u.id, name=u.name, initials=u.initials, is_active=u.is_active) for u in rows]
 
 
 @router.get("/{project_id}/members", response_model=list[MemberOut])

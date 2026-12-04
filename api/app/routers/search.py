@@ -20,8 +20,9 @@ from app.core.cases import case_key
 from app.core.permissions import projects_with_permissions
 from app.core.runs import run_key
 from app.core.tenancy import get_current_user, get_db
+from app.core.text_search import like
 from app.core.tracking import issue_key, plan_key, requirement_key
-from app.models import Issue, Project, Requirement, Section, TestCase, TestPlan, TestRun, TestSuite, User
+from app.models import Issue, Requirement, Section, TestCase, TestPlan, TestRun, TestSuite, User
 
 router = APIRouter(tags=["search"])
 
@@ -50,10 +51,7 @@ class SearchOut(BaseModel):
     groups: list[SearchGroup]
 
 
-def _like(term: str) -> str:
-    """ILIKE pattern for the literal text (Postgres escapes with a backslash by default)."""
-    escaped = term.replace("\\", "\\\\").replace("%", r"\%").replace("_", r"\_")
-    return f"%{escaped}%"
+_like = like  # shared with the list search boxes
 
 
 @router.get("/search", response_model=SearchOut)

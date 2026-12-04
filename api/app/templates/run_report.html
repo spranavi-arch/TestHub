@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>{{ run.key }} {{ run.name }}: run report</title>
+<style>
+  @page {
+    size: A4;
+    margin: 16mm 14mm 18mm;
+    @bottom-left { content: "{{ run.key }} · {{ run.name|replace('"', '') }}"; font-family: "DejaVu Sans", sans-serif; font-size: 8pt; color: #6b7280; }
+    @bottom-right { content: "Page " counter(page) " of " counter(pages); font-family: "DejaVu Sans", sans-serif; font-size: 8pt; color: #6b7280; }
+  }
+  * { box-sizing: border-box; }
+  body { font-family: "DejaVu Sans", sans-serif; font-size: 9pt; color: #111827; line-height: 1.4; margin: 0; }
+  h1 { font-size: 16pt; margin: 2pt 0 2pt; }
+  h2 { font-size: 11pt; margin: 16pt 0 6pt; padding-bottom: 3pt; border-bottom: 1px solid #e5e7eb; break-after: avoid; }
+  .muted { color: #6b7280; }
+  .eyebrow { font-size: 8pt; color: #6b7280; text-transform: uppercase; letter-spacing: .04em; }
+  .tiles { display: flex; gap: 6pt; margin-top: 10pt; }
+  .tile { flex: 1; border: 1px solid #e5e7eb; border-radius: 4pt; padding: 6pt 8pt; }
+  .tile .label { font-size: 7.5pt; color: #6b7280; }
+  .tile .value { font-size: 13pt; font-weight: bold; margin-top: 1pt; }
+  .danger { color: #b91c1c; }
+  .bar { display: flex; height: 10pt; border-radius: 3pt; overflow: hidden; margin: 4pt 0 8pt; background: #f3f4f6; }
+  .bar span { display: block; height: 100%; border-right: 1.5pt solid #fff; }
+  .bar span:last-child { border-right: 0; }
+  .swatch { display: inline-block; width: 7pt; height: 7pt; border-radius: 2pt; margin-right: 4pt; vertical-align: baseline; }
+  table { width: 100%; border-collapse: collapse; }
+  thead { display: table-header-group; }
+  tr { break-inside: avoid; }
+  th { text-align: left; font-size: 7.5pt; color: #6b7280; font-weight: bold; border-bottom: 1px solid #d1d5db; padding: 3pt 4pt; }
+  td { border-bottom: 1px solid #f3f4f6; padding: 3pt 4pt; vertical-align: top; }
+  .num { text-align: right; white-space: nowrap; }
+  .key { white-space: nowrap; color: #374151; }
+  dl { display: grid; grid-template-columns: 30mm 1fr; gap: 2pt 8pt; margin: 0; }
+  dt { color: #6b7280; }
+  dd { margin: 0; }
+  .comment { white-space: pre-wrap; color: #374151; }
+  .new-page { break-before: page; }
+  .legend { font-family: "DejaVu Sans", sans-serif; font-size: 8pt; color: #6b7280; }
+  .legend span { margin-right: 10pt; }
+</style>
+</head>
+<body>
+
+<div class="eyebrow">{{ org }} · {{ project.name }}</div>
+<h1>{{ run.key }} {{ run.name }}</h1>
+<div class="muted">Run report generated {{ generated_at.strftime("%d %b %Y, %H:%M") }} ({{ zone.key }}) by {{ generated_by }}</div>
+
+<div class="tiles">
+  <div class="tile"><div class="label">Test cases</div><div class="value">{{ run.total }}</div></div>
+  <div class="tile"><div class="label">Complete</div><div class="value">{{ run.percent_complete }}%</div></div>
+  <div class="tile"><div class="label">Passed</div><div class="value">{{ "—" if percent_passed is none else percent_passed ~ "%" }}</div></div>
+  <div class="tile"><div class="label">Remaining</div><div class="value">{{ remaining }}</div></div>
+  <div class="tile">
+    <div class="label">Deadline</div>
+    <div class="value {{ 'danger' if overdue }}">{{ run.deadline.strftime("%d %b %Y") if run.deadline else "—" }}</div>
+    {% if overdue %}<div class="danger" style="font-size:7.5pt">Overdue</div>{% endif %}
+  </div>
+  <div class="tile"><div class="label">Locked</div><div class="value">{{ "Yes" if run.is_locked else "No" }}</div></div>
+</div>
+
+<h2>Status</h2>
+{% if run.total %}
+<div class="bar">
+  {% for r in status_rows %}<span style="width: {{ '%.3f'|format(r.pct) }}%; background: {{ r.status.color }}"></span>{% endfor %}
+</div>
+<table>
+  <thead><tr><th>Status</th><th class="num">Cases</th><th class="num">Share</th></tr></thead>
+  <tbody>
+  {% for r in status_rows %}
+    <tr><td><span class="swatch" style="background: {{ r.status.color }}"></span>{{ r.status.name }}</td>
+        <td class="num">{{ r.count }}</td><td class="num">{{ r.pct|round|int }}%</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}<p class="muted">This run has no test cases.</p>{% endif %}
+
+<h2>Details</h2>
+<dl>
+  {% if details.description %}<dt>Description</dt><dd class="comment">{{ details.description }}</dd>{% endif %}
+  <dt>Test plan</dt><dd>{{ (details.plan_key ~ " " ~ details.plan_name) if details.plan_key else "—" }}</dd>
+  <dt>Selection</dt><dd>{{ details.selection_summary }}</dd>
+  <dt>Created</dt><dd>{{ details.created_at.astimezone(zone).strftime("%d %b %Y, %H:%M") }}{% if details.created_by_name %} by {{ details.created_by_name }}{% endif %}</dd>
+  {% if details.is_locked %}<dt>Locked</dt><dd>{{ details.locked_at.astimezone(zone).strftime("%d %b %Y, %H:%M") if details.locked_at }}{% if details.locked_by_name %} by {{ details.locked_by_name }}{% endif %}</dd>{% endif %}
+</dl>
+
+{% if burndown %}
+<h2>Burndown</h2>
+<svg width="{{ burndown.width }}" height="{{ burndown.height }}" viewBox="0 0 {{ burndown.width }} {{ burndown.height }}" role="img" aria-label="Cases remaining each day">
+  <line x1="{{ burndown.x0 }}" y1="{{ burndown.y0 }}" x2="{{ burndown.x1 }}" y2="{{ burndown.y0 }}" stroke="#d1d5db" stroke-width="1"/>
+  <line x1="{{ burndown.x0 }}" y1="{{ burndown.yt }}" x2="{{ burndown.x1 }}" y2="{{ burndown.yt }}" stroke="#f3f4f6" stroke-width="1"/>
+  <text x="{{ burndown.x0 - 4 }}" y="{{ burndown.yt + 4 }}" font-size="8" fill="#6b7280" text-anchor="end">{{ burndown.top|round|int }}</text>
+  <text x="{{ burndown.x0 - 4 }}" y="{{ burndown.y0 + 3 }}" font-size="8" fill="#6b7280" text-anchor="end">0</text>
+  <text x="{{ burndown.x0 }}" y="{{ burndown.height - 4 }}" font-size="8" fill="#6b7280">{{ burndown.first.strftime("%d %b") }}</text>
+  <text x="{{ burndown.x1 }}" y="{{ burndown.height - 4 }}" font-size="8" fill="#6b7280" text-anchor="end">{{ burndown.last.strftime("%d %b") }}</text>
+  {% if burndown.ideal %}<polyline points="{{ burndown.ideal }}" fill="none" stroke="#9ca3af" stroke-width="1.5" stroke-dasharray="4 3"/>{% endif %}
+  <polyline points="{{ burndown.remaining }}" fill="none" stroke="#2563eb" stroke-width="2"/>
+</svg>
+<div class="legend"><span>— Remaining (solid blue)</span>{% if burndown.ideal %}<span>- - Ideal, straight to the deadline (grey dashes)</span>{% endif %}</div>
+{% endif %}
+
+{% if sections %}
+<h2>Breakdown by section</h2>
+<table>
+  <thead><tr><th>Suite / section</th><th class="num">Cases</th>{% for r in status_rows %}<th class="num">{{ r.status.name }}</th>{% endfor %}</tr></thead>
+  <tbody>
+  {% for sec in sections %}
+    {% set by = {} %}{% for c in sec.counts %}{% set _ = by.update({c.status_id: c.count}) %}{% endfor %}
+    <tr><td>{{ sec.suite_name }} / {{ sec.section_name }}</td><td class="num">{{ sec.total }}</td>
+      {% for r in status_rows %}<td class="num">{{ by.get(r.status.id, 0) or "" }}</td>{% endfor %}</tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+
+{% if suites %}
+<h2>Failure rate by suite</h2>
+<p class="muted" style="margin:0 0 4pt">Failed cases among cases that have a result.</p>
+<table>
+  <thead><tr><th>Suite</th><th class="num">Failed</th><th class="num">With a result</th><th class="num">Failure rate</th></tr></thead>
+  <tbody>
+  {% for s in suites %}<tr><td>{{ s.suite_name }}</td><td class="num">{{ s.failed }}</td><td class="num">{{ s.total }}</td><td class="num">{{ s.rate }}%</td></tr>{% endfor %}
+  </tbody>
+</table>
+{% endif %}
+
+<h2>Workload</h2>
+<table>
+  <thead><tr><th>Person</th><th class="num">Cases</th><th class="num">Done</th><th class="num">Estimate</th><th class="num">Time spent</th></tr></thead>
+  <tbody>
+  {% for w in workload %}
+    <tr><td>{{ w.name }}</td><td class="num">{{ w.cases }}</td><td class="num">{{ w.completed }}</td>
+      <td class="num">{{ minutes(w.estimate_minutes) }}</td>
+      <td class="num">{{ minutes(w.time_spent_minutes) if w.time_spent_minutes is not none else "hidden" }}</td></tr>
+  {% endfor %}
+  <tr><td><b>Total</b></td><td class="num"><b>{{ run.total }}</b></td><td class="num"><b>{{ run.completed }}</b></td>
+    <td class="num"><b>{{ minutes(total_estimate) }}</b></td><td class="num"><b>{{ minutes(total_time) if total_time is not none else "" }}</b></td></tr>
+  </tbody>
+</table>
+{% if not can_see_time %}<p class="muted">You see your own time only: other people's time needs Dashboard › View.</p>{% endif %}
+
+<h2>Failed and blocked</h2>
+{% if failures %}
+<table>
+  <thead><tr><th>Case</th><th>Status</th><th>Latest result</th><th>Issues</th></tr></thead>
+  <tbody>
+  {% for f in failures %}
+    <tr>
+      <td><span class="key">{{ f.case.key }}</span> {{ f.case.title }}</td>
+      <td style="white-space:nowrap"><span class="swatch" style="background: {{ f.status.color }}"></span>{{ f.status.name }}</td>
+      <td>{% if f.comment %}<div class="comment">{{ f.comment|truncate(600) }}</div>{% endif %}
+        <div class="muted">{{ f.by or "" }}{% if f.at %}{{ ", " if f.by }}{{ f.at.strftime("%d %b %Y, %H:%M") }}{% endif %}</div></td>
+      <td>{% for i in f.issues %}<div>{{ i }}</div>{% else %}<span class="muted">—</span>{% endfor %}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}<p class="muted">No failed or blocked cases{{ " assigned to you" if only_mine }}.</p>{% endif %}
+
+<h2 class="new-page">All cases{{ " assigned to you" if only_mine }}</h2>
+{% if cases_capped %}<p class="muted">Only the first {{ cases|length }} cases are listed. The full list is in the app.</p>{% endif %}
+<table>
+  <thead><tr><th>Case</th><th>Suite / section</th><th>Assignee</th><th>Status</th><th>Last result</th></tr></thead>
+  <tbody>
+  {% for c in cases %}
+    {% set st = statuses[c.status_id] %}
+    <tr>
+      <td><span class="key">{{ c.key }}</span> {{ c.title }}</td>
+      <td>{{ c.suite_name }} / {{ c.section_name }}</td>
+      <td>{{ c.assignee_name or "—" }}</td>
+      <td style="white-space:nowrap"><span class="swatch" style="background: {{ st.color }}"></span>{{ st.name }}</td>
+      <td style="white-space:nowrap">{{ c.last_result_at.astimezone(zone).strftime("%d %b %Y") if c.last_result_at else "—" }}</td>
+    </tr>
+  {% else %}
+    <tr><td colspan="5" class="muted">No cases.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+
+</body>
+</html>

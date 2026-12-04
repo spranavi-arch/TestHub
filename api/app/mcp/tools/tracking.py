@@ -10,8 +10,7 @@ from pydantic import Field
 from app.mcp import resolve
 from app.mcp.client import Api
 from app.mcp.common import (
-    DELETE, READ, WRITE, OptionalProject, Priority, ProjectRef, RunRef, StepsArg, counts, dump, mcp, perms,
-    run_brief, run_case_brief, steps_body,
+    READ, WRITE, OptionalProject, Priority, ProjectRef, counts, dump, mcp, run_brief,
 )
 
 __all__: list[str] = []
@@ -28,6 +27,8 @@ async def create_issue(
     due_date: Annotated[date | None, Field(description="YYYY-MM-DD")] = None,
     run: Annotated[str | None, Field(description="With case_key: link the issue to that case's latest result in this run")] = None,
     case_key: Annotated[str | None, Field(description="With run: the case whose latest result the issue is linked to")] = None,
+    estimate_minutes: Annotated[int | None, Field(ge=0, le=100_000, description="Estimated work, in minutes")] = None,
+    time_spent_minutes: Annotated[int | None, Field(ge=0, le=100_000, description="Time spent so far, in minutes")] = None,
 ) -> str:
     """Report an issue (a bug), optionally linked to a test result."""
     api = Api.from_ctx(ctx)
@@ -37,6 +38,9 @@ async def create_issue(
         issue["assignee_id"] = (await resolve.person(api, assignee))["id"]
     if due_date:
         issue["due_date"] = due_date.isoformat()
+    for k, v in (("estimate_minutes", estimate_minutes), ("time_spent_minutes", time_spent_minutes)):
+        if v is not None:
+            issue[k] = v
     if run or case_key:
         if not (run and case_key):
             raise ToolError("To link the issue to a result, give both run and case_key.")
@@ -157,11 +161,17 @@ async def update_issue(
     priority: Priority | None = None,
     assignee: Annotated[str | None, Field(description="Name, email, 'me' or 'nobody'")] = None,
     due_date: Annotated[date | None, Field(description="YYYY-MM-DD")] = None,
+    estimate_minutes: Annotated[int | None, Field(ge=0, le=100_000, description="Estimated work, in minutes")] = None,
+    time_spent_minutes: Annotated[int | None, Field(ge=0, le=100_000, description="Time spent so far, in minutes")] = None,
 ) -> str:
-    """Edit an issue's title, description, priority, assignee or due date. Use change_issue_status for its status."""
+    """Edit an issue's title, description, priority, assignee, due date, estimate or time spent.
+    Use change_issue_status for its status."""
     api = Api.from_ctx(ctx)
     i = await resolve.issue(api, key)
     body = await _issue_body(api, title, description, priority, assignee, due_date)
+    for k, v in (("estimate_minutes", estimate_minutes), ("time_spent_minutes", time_spent_minutes)):
+        if v is not None:
+            body[k] = v
     if not body:
         raise ToolError("Nothing to change.")
     out = await api.patch(f"/issues/{i['id']}", body)
@@ -192,49 +202,30 @@ async def _latest_result(api: Api, run: str, case_key: str, project: str | None)
 
 
 @mcp.tool(annotations=WRITE, structured_output=False)
-async def link_issue_to_result(
+async def link_issue(
     key: Annotated[str, Field(description="Issue key, like MM-I3")],
     run: Annotated[str, Field(description="Run key or name")],
-    case_key: Annotated[str, Field(description="The case whose latest result in the run gets the issue")],
+    case_key: Annotated[str, Field(description="Test case key; linking uses the case's latest result in the run")],
     ctx: Context,
     project: OptionalProject = None,
+    linked: Annotated[bool, Field(description="false removes the link (the issue itself stays)")] = True,
 ) -> str:
-    """Link an existing issue to a case's latest result in a run."""
+    """Link an existing issue to a case's latest result in a run, or remove the link (linked=false)."""
     api = Api.from_ctx(ctx)
     i = await resolve.issue(api, key)
-    r, rc, latest = await _latest_result(api, run, case_key, project)
-    await api.post(f"/results/{latest['id']}/issues", {"issue_id": i["id"]})
-    return f"Linked {i['key']} to {rc['key']}'s latest result in {r['key']}."
-
-
-@mcp.tool(annotations=WRITE, structured_output=False)
-async def unlink_issue(
-    key: Annotated[str, Field(description="Issue key, like MM-I3")],
-    run: Annotated[str, Field(description="Run key or name")],
-    case_key: Annotated[str, Field(description="Test case key")],
-    ctx: Context,
-    project: OptionalProject = None,
-) -> str:
-    """Remove the link between an issue and a case's results in a run. The issue itself stays."""
-    api = Api.from_ctx(ctx)
-    i = await resolve.issue(api, key)
+    if linked:
+        r, rc, latest = await _latest_result(api, run, case_key, project)
+        await api.post(f"/results/{latest['id']}/issues", {"issue_id": i["id"]})
+        return f"Linked {i['key']} to {rc['key']}'s latest result in {r['key']}."
     r = await resolve.run(api, run, project)
     rc = await resolve.run_case(api, r["id"], case_key)
-    linked = [x for x in (await api.get(f"/run-cases/{rc['id']}"))["results"] if any(j["id"] == i["id"] for j in x.get("issues", []))]
-    if not linked:
+    results = (await api.get(f"/run-cases/{rc['id']}"))["results"]
+    hits = [x for x in results if any(j["id"] == i["id"] for j in x.get("issues", []))]
+    if not hits:
         raise ToolError(f"{i['key']} isn't linked to {rc['key']} in {r['key']}.")
-    for x in linked:
+    for x in hits:
         await api.request("DELETE", f"/results/{x['id']}/issues/{i['id']}")
     return f"Unlinked {i['key']} from {rc['key']} in {r['key']}."
-
-
-@mcp.tool(annotations=DELETE, structured_output=False)
-async def delete_issue(key: Annotated[str, Field(description="Issue key, like MM-I3")], ctx: Context) -> str:
-    """Move an issue to the recycle bin. An admin can restore it."""
-    api = Api.from_ctx(ctx)
-    i = await resolve.issue(api, key)
-    await api.request("DELETE", f"/issues/{i['id']}")
-    return f"Moved issue {i['key']} {i['title']} to the recycle bin."
 
 
 # ------------------------------------------------------------------ requirements
@@ -305,15 +296,6 @@ async def link_cases_to_requirement(
     return f"{out['key']} is now covered by {len(out['cases'])} test case{'' if len(out['cases']) == 1 else 's'}."
 
 
-@mcp.tool(annotations=DELETE, structured_output=False)
-async def delete_requirement(key: Annotated[str, Field(description="Requirement key, like MM-Q4")], ctx: Context) -> str:
-    """Move a requirement to the recycle bin. An admin can restore it."""
-    api = Api.from_ctx(ctx)
-    r = await resolve.requirement(api, key)
-    await api.request("DELETE", f"/requirements/{r['id']}")
-    return f"Moved requirement {r['key']} {r['name']} to the recycle bin."
-
-
 # ------------------------------------------------------------------ test plans
 @mcp.tool(annotations=READ, structured_output=False)
 async def list_plans(project: ProjectRef, ctx: Context) -> str:
@@ -330,8 +312,7 @@ async def list_plans(project: ProjectRef, ctx: Context) -> str:
     )
 
 
-@mcp.tool(annotations=READ, structured_output=False)
-async def get_plan(
+async def show_plan(
     plan: Annotated[str, Field(description="Plan key (MM-P2) or name")], ctx: Context, project: OptionalProject = None
 ) -> str:
     """A test plan with its runs and their progress."""
@@ -402,14 +383,3 @@ async def duplicate_plan(
     out = await api.post(f"/plans/{p['id']}/duplicate", {})
     skipped = f" Skipped (no matching cases any more): {', '.join(out['skipped_runs'])}." if out["skipped_runs"] else ""
     return f"Created {_plan_label(out)} with {out['run_count']} runs.{skipped}"
-
-
-@mcp.tool(annotations=DELETE, structured_output=False)
-async def delete_plan(
-    plan: Annotated[str, Field(description="Plan key (MM-P2) or name")], ctx: Context, project: OptionalProject = None
-) -> str:
-    """Move a test plan to the recycle bin. Its runs are kept. An admin can restore it."""
-    api = Api.from_ctx(ctx)
-    p = await resolve.plan(api, plan, project)
-    await api.request("DELETE", f"/plans/{p['id']}")
-    return f"Moved test plan {_plan_label(p)} to the recycle bin (its runs were kept)."

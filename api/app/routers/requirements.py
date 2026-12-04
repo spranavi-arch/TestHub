@@ -18,6 +18,7 @@ from app.core.permissions import Access, load_for, require_access
 from app.core.richtext import clean_html
 from app.core.runs import statuses_by_id
 from app.core.tenancy import get_current_user, get_db
+from app.core.text_search import html_text, key_number, like
 from app.core.tracking import linked_cases, requirement_key, requirement_status
 from app.models import Requirement, RequirementCase, TestCase, User
 from app.routers.cases import case_trends
@@ -129,20 +130,21 @@ async def _log(db, user, project_id, action, r: Requirement, diff=None):
 async def list_requirements(
     q: str | None = Query(default=None, max_length=200),
     tag: list[str] = Query(default=[], description="Every chosen tag must match"),
+    uncovered: bool = Query(default=False, description="Only requirements with no linked test cases"),
     access: Access = Depends(require_access("requirement.view")),
     db: AsyncSession = Depends(get_db),
 ) -> list[RequirementOut]:
     query = select(Requirement).where(Requirement.project_id == access.project.id, Requirement.deleted_at.is_(None))
     if q and q.strip():
         term = q.strip()
-        number = term.rsplit("-", 1)[-1].lstrip("Qq")
+        number = key_number(term, access.project.key, "Q")
         conditions = [
-            Requirement.name.ilike(f"%{term}%"),
-            Requirement.description.ilike(f"%{term}%"),
+            Requirement.name.ilike(like(term)),
+            html_text(Requirement.description).ilike(like(term)),
             func.lower(Requirement.external_id) == term.lower(),
         ]
-        if number.isdigit():
-            conditions.append(Requirement.number == int(number))
+        if number is not None:
+            conditions.append(Requirement.number == number)
         query = query.where(or_(*conditions))
     for i, t in enumerate(tag):  # every chosen tag must match, ignoring case
         query = query.where(
@@ -152,6 +154,8 @@ async def list_requirements(
         )
     reqs = list((await db.scalars(query.order_by(Requirement.number.desc()))).all())
     links = await linked_cases(db, access.project.id, access.project.key, reqs)
+    if uncovered:
+        reqs = [r for r in reqs if not links[r.id]]
     derived, _ = await statuses_for(db, links)
     return [_out(r, access.project.key, derived[r.id], len(links[r.id])) for r in reqs]
 

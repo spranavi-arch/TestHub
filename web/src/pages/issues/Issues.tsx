@@ -18,17 +18,18 @@ import {
   useIssue,
   useIssues,
   useMe,
-  useMembers,
+  useProjectPeople,
   useStatusMap,
   type IssueQuery,
 } from "../../api/hooks";
 import type { IssueDetail, IssueEvent, IssueStatus } from "../../api/types";
 import { RichTextView } from "../../components/RichText";
 import { Comments } from "../../components/Comments";
+import { Files } from "../../components/Files";
 import { Button } from "../../components/ui/Button";
 import { Drawer } from "../../components/ui/Drawer";
 import { EmptyState } from "../../components/ui/EmptyState";
-import { Input, Select } from "../../components/ui/Input";
+import { Checkbox, Input, Select } from "../../components/ui/Input";
 import {
   MenuContent,
   MenuItem,
@@ -39,12 +40,13 @@ import { Modal } from "../../components/ui/Modal";
 import { PageSpinner } from "../../components/ui/Spinner";
 import { Table, TD, TH, THead, TR } from "../../components/ui/Table";
 import { useToast } from "../../components/ui/Toast";
-import { formatDateTime, formatDay } from "../../lib/format";
+import { formatDateTime, formatDay, formatMinutes } from "../../lib/format";
 import { can } from "../../lib/perms";
 import { PRIORITIES, PriorityBadge } from "../cases/Priority";
 import { PageHeader } from "../PageHeader";
 import { StatusPill } from "../runs/Status";
 import {
+  ISSUE_FILES,
   ISSUE_STATUSES,
   IssueFormModal,
   IssueStatusBadge,
@@ -68,7 +70,8 @@ export function IssuesPage() {
   const [sort, setSort] = useState<Sort>("key");
   const [direction, setDirection] = useState<"asc" | "desc">("desc");
   const [creating, setCreating] = useState(false);
-  const { data: members = [] } = useMembers(projectId);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const { data: members = [] } = useProjectPeople(projectId);
 
   const query: IssueQuery = {
     q: q.trim() || undefined,
@@ -85,6 +88,20 @@ export function IssuesPage() {
   if (!me) return null;
   const project = me.projects.find((p) => p.id === projectId);
   const canEdit = can(me, projectId, "issue.edit");
+  const canDelete = can(me, projectId, "issue.delete");
+  const items = issues.data?.items ?? [];
+  const picked = items.filter((i) => selected.has(i.id));
+  const allPicked = items.length > 0 && picked.length === items.length;
+  const toggle = (id: string) =>
+    setSelected((s) => {
+      const next = new Set(s);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  const showTime = items.some(
+    (i) => i.estimate_minutes !== null || i.time_spent_minutes !== null,
+  );
   const open = (id: string | null) =>
     setParams(id ? { issue: id } : {}, { replace: true });
   const sortBy = (s: Sort) => {
@@ -196,88 +213,133 @@ export function IssuesPage() {
           }
         />
       ) : (
-        <Table>
-          <THead>
-            <tr>
-              <SortTH
-                label="Key"
-                by="key"
-                className="w-24"
-                {...{ sort, direction, sortBy }}
-              />
-              <SortTH
-                label="Title"
-                by="title"
-                {...{ sort, direction, sortBy }}
-              />
-              <TH className="w-32">Status</TH>
-              <SortTH
-                label="Priority"
-                by="priority"
-                className="w-28"
-                {...{ sort, direction, sortBy }}
-              />
-              <TH className="w-40">Assignee</TH>
-              <SortTH
-                label="Due"
-                by="due_date"
-                className="w-28"
-                {...{ sort, direction, sortBy }}
-              />
-              <TH className="w-20 text-right">Results</TH>
-            </tr>
-          </THead>
-          <tbody>
-            {issues.data.items.map((issue) => (
-              <TR
-                key={issue.id}
-                className={clsx(
-                  "cursor-pointer hover:bg-surface-2",
-                  openId === issue.id && "bg-brand-soft/40",
+        <>
+          {picked.length > 0 && (
+            <IssueBulkBar
+              projectId={projectId}
+              ids={picked.map((i) => i.id)}
+              onDone={() => setSelected(new Set())}
+            />
+          )}
+          <Table>
+            <THead>
+              <tr>
+                {canDelete && (
+                  <TH className="w-8">
+                    <Checkbox
+                      aria-label="Select all issues on this page"
+                      checked={allPicked}
+                      onChange={() =>
+                        setSelected(
+                          allPicked
+                            ? new Set()
+                            : new Set(items.map((i) => i.id)),
+                        )
+                      }
+                    />
+                  </TH>
                 )}
-                onClick={() => open(issue.id)}
-              >
-                <TD className="font-medium whitespace-nowrap text-muted">
-                  {issue.key}
-                </TD>
-                <TD>
-                  <button
-                    type="button"
-                    className="text-left font-medium hover:underline"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      open(issue.id);
-                    }}
-                  >
-                    {issue.title}
-                  </button>
-                  <p className="text-xs text-muted">
-                    Reported by {issue.reporter_name ?? "a former member"}
-                  </p>
-                </TD>
-                <TD>
-                  <IssueStatusBadge status={issue.status} />
-                </TD>
-                <TD>
-                  <PriorityBadge priority={issue.priority} />
-                </TD>
-                <TD className="text-sm">
-                  {issue.assignee_name ?? <span className="text-muted">—</span>}
-                </TD>
-                <TD className="text-sm whitespace-nowrap">
-                  {issue.due_date ? (
-                    formatDay(issue.due_date)
-                  ) : (
-                    <span className="text-muted">—</span>
+                <SortTH
+                  label="Key"
+                  by="key"
+                  className="w-24"
+                  {...{ sort, direction, sortBy }}
+                />
+                <SortTH
+                  label="Title"
+                  by="title"
+                  {...{ sort, direction, sortBy }}
+                />
+                <TH className="w-32">Status</TH>
+                <SortTH
+                  label="Priority"
+                  by="priority"
+                  className="w-28"
+                  {...{ sort, direction, sortBy }}
+                />
+                <TH className="w-40">Assignee</TH>
+                <SortTH
+                  label="Due"
+                  by="due_date"
+                  className="w-28"
+                  {...{ sort, direction, sortBy }}
+                />
+                {showTime && (
+                  <TH className="w-32 text-right">Estimate / spent</TH>
+                )}
+                <TH className="w-20 text-right">Results</TH>
+              </tr>
+            </THead>
+            <tbody>
+              {issues.data.items.map((issue) => (
+                <TR
+                  key={issue.id}
+                  className={clsx(
+                    "cursor-pointer hover:bg-surface-2",
+                    openId === issue.id && "bg-brand-soft/40",
                   )}
-                </TD>
-                <TD className="text-right tabular-nums">
-                  {issue.result_count}
-                </TD>
-              </TR>
-            ))}
-          </tbody>
-        </Table>
+                  onClick={() => open(issue.id)}
+                >
+                  {canDelete && (
+                    <TD onClick={(e) => e.stopPropagation()}>
+                      <Checkbox
+                        aria-label={`Select ${issue.key}`}
+                        checked={selected.has(issue.id)}
+                        onChange={() => toggle(issue.id)}
+                      />
+                    </TD>
+                  )}
+                  <TD className="font-medium whitespace-nowrap text-muted">
+                    {issue.key}
+                  </TD>
+                  <TD>
+                    <button
+                      type="button"
+                      className="text-left font-medium hover:underline"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        open(issue.id);
+                      }}
+                    >
+                      {issue.title}
+                    </button>
+                    <p className="text-xs text-muted">
+                      Reported by {issue.reporter_name ?? "a former member"}
+                    </p>
+                  </TD>
+                  <TD>
+                    <IssueStatusBadge status={issue.status} />
+                  </TD>
+                  <TD>
+                    <PriorityBadge priority={issue.priority} />
+                  </TD>
+                  <TD className="text-sm">
+                    {issue.assignee_name ?? (
+                      <span className="text-muted">—</span>
+                    )}
+                  </TD>
+                  <TD className="text-sm whitespace-nowrap">
+                    {issue.due_date ? (
+                      formatDay(issue.due_date)
+                    ) : (
+                      <span className="text-muted">—</span>
+                    )}
+                  </TD>
+                  {showTime && (
+                    <TD className="text-right text-sm whitespace-nowrap tabular-nums">
+                      {formatMinutes(issue.estimate_minutes) || "—"}
+                      <span className="text-muted"> / </span>
+                      {formatMinutes(issue.time_spent_minutes) || "—"}
+                    </TD>
+                  )}
+                  <TD className="text-right tabular-nums">
+                    {issue.result_count}
+                  </TD>
+                </TR>
+              ))}
+            </tbody>
+          </Table>
+        </>
       )}
 
       {openId && (
@@ -463,6 +525,10 @@ function IssuePanel({
                 <dd>
                   {issue.due_date ? formatDay(issue.due_date) : "Not set"}
                 </dd>
+                <dt className="text-muted">Estimate</dt>
+                <dd>{formatMinutes(issue.estimate_minutes) || "Not set"}</dd>
+                <dt className="text-muted">Time spent</dt>
+                <dd>{formatMinutes(issue.time_spent_minutes) || "Not set"}</dd>
                 <dt className="text-muted">Created</dt>
                 <dd>{formatDateTime(issue.created_at)}</dd>
               </dl>
@@ -473,6 +539,16 @@ function IssuePanel({
                 ) : (
                   <p className="text-sm text-muted">No description.</p>
                 )}
+              </section>
+              <section>
+                <h3 className="mb-2 text-sm font-semibold">Files</h3>
+                <Files
+                  ownerType="issue"
+                  ownerId={issue.id}
+                  limit={ISSUE_FILES}
+                  canEdit={canEdit}
+                  compact
+                />
               </section>
               {canSeeRuns && (
                 <section>
@@ -589,7 +665,11 @@ const FIELD_NAMES: Record<string, string> = {
   priority: "priority",
   assignee_id: "assignee",
   due_date: "due date",
+  estimate_minutes: "estimate",
+  time_spent_minutes: "time spent",
 };
+
+const MINUTE_FIELDS = ["estimate_minutes", "time_spent_minutes"];
 
 function eventText(e: IssueEvent): string {
   const d = e.data;
@@ -621,11 +701,90 @@ function eventText(e: IssueEvent): string {
             ? `set the due date to ${formatDay(String(d.due_date))}`
             : "cleared the due date",
         );
+      for (const f of MINUTE_FIELDS.filter((x) => fields.includes(x))) {
+        const v = d[f] as number | null | undefined;
+        parts.push(
+          v === null || v === undefined
+            ? `cleared the ${FIELD_NAMES[f]}`
+            : `changed the ${FIELD_NAMES[f]} to ${formatMinutes(v) || "0m"}`,
+        );
+      }
       const rest = fields
-        .filter((f) => !["assignee_id", "priority", "due_date"].includes(f))
+        .filter(
+          (f) =>
+            !["assignee_id", "priority", "due_date", ...MINUTE_FIELDS].includes(
+              f,
+            ),
+        )
         .map((f) => FIELD_NAMES[f] ?? f);
       if (rest.length) parts.push(`edited the ${rest.join(" and ")}`);
       return parts.join(", ") || "edited the issue";
     }
   }
+}
+
+/** "N selected · Delete · Clear" over the issues list, for people with Issues › Delete. */
+function IssueBulkBar({
+  projectId,
+  ids,
+  onDone,
+}: {
+  projectId: string;
+  ids: string[];
+  onDone: () => void;
+}) {
+  const queryClient = useQueryClient();
+  const toast = useToast();
+  const [confirm, setConfirm] = useState(false);
+  const n = ids.length;
+  const noun = `issue${n === 1 ? "" : "s"}`;
+  const remove = useMutation({
+    mutationFn: () =>
+      api<{ count: number }>(`/projects/${projectId}/issues/bulk`, {
+        method: "POST",
+        body: { ids, action: "delete" },
+      }),
+    onSuccess: (r) => {
+      toast(`Deleted ${r.count} issue${r.count === 1 ? "" : "s"}`);
+      queryClient.invalidateQueries({ queryKey: keys.issues(projectId) });
+      setConfirm(false);
+      onDone();
+    },
+    onError: (e) => toast(errorText(e), "error"),
+  });
+  return (
+    <div className="mb-3 flex items-center gap-3 rounded-md border border-border bg-surface-2 px-3 py-2 text-sm">
+      <span className="font-medium">{n} selected</span>
+      <Button size="sm" variant="danger" onClick={() => setConfirm(true)}>
+        <Trash2 className="size-4" /> Delete
+      </Button>
+      <Button size="sm" variant="secondary" onClick={onDone}>
+        Clear
+      </Button>
+      <Modal
+        open={confirm}
+        onOpenChange={(o) => !o && setConfirm(false)}
+        title={`Delete ${n} ${noun}?`}
+        description="They move to the recycle bin, where an admin can restore them."
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setConfirm(false)}>
+              Cancel
+            </Button>
+            <Button
+              variant="danger"
+              loading={remove.isPending}
+              onClick={() => remove.mutate()}
+            >
+              Delete {n} {noun}
+            </Button>
+          </>
+        }
+      >
+        <p className="text-sm">
+          Their comments, files and links to results stay with them.
+        </p>
+      </Modal>
+    </div>
+  );
 }

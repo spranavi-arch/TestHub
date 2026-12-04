@@ -7,12 +7,14 @@ Rule 7: "complete" means the current status is flagged final.
 import uuid
 from collections import defaultdict
 from datetime import UTC, date, datetime, time, timedelta
+from typing import Literal
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Response
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.cases import case_key
+from app.core.csv_export import csv_response
 from app.core.permissions import effective_permissions
 from app.core.runs import run_key, statuses_by_id
 from app.core.tenancy import get_current_user, get_db
@@ -126,6 +128,43 @@ async def run_dashboard(
         total_time_spent_minutes=total_time,
         can_see_everyones_time=see_everyone,
         **await _run_extras(db, run, access, statuses),
+    )
+
+
+@router.get("/runs/{run_id}/dashboard/export.csv")
+async def run_dashboard_csv(
+    run_id: uuid.UUID,
+    card: Literal["sections", "people", "burndown", "suites"],
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> Response:
+    """One run dashboard card as CSV, with the same numbers (and the same time-spent rule) as the card."""
+    d = await run_dashboard(run_id, user, db)
+    name = f"{d.run.key}-{card}"
+    if card == "burndown":
+        return csv_response(
+            name, ["Date", "Remaining", "Ideal"], ([p.date.isoformat(), p.remaining, p.ideal] for p in d.burndown)
+        )
+    if card == "people":
+        return csv_response(
+            name,
+            ["Person", "Cases", "Completed", "Estimate (min)", "Time spent (min)"],
+            ([w.name, w.cases, w.completed, w.estimate_minutes, w.time_spent_minutes] for w in d.workload),
+        )
+    if card == "suites":
+        return csv_response(
+            name, ["Suite", "Failed", "With a result", "Failure rate (%)"],
+            ([f.suite_name, f.failed, f.total, f.rate] for f in d.failure_by_suite),
+        )
+    statuses = await statuses_by_id(db)
+    ordered = sorted(statuses.values(), key=lambda s: s.position)
+    return csv_response(
+        name,
+        ["Suite", "Section", *[s.name for s in ordered], "Total"],
+        (
+            [b.suite_name, b.section_name, *[{c.status_id: c.count for c in b.counts}.get(s.id, 0) for s in ordered], b.total]
+            for b in d.breakdown_by_section
+        ),
     )
 
 

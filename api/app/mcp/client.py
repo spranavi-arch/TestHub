@@ -79,7 +79,7 @@ class Api:
     async def statuses(self) -> dict[str, dict]:
         """Result statuses by id."""
         if self._statuses is None:
-            self._statuses = {s["id"]: s for s in await self.get("/result-statuses")}
+            self._statuses = {s["id"]: s for s in await self.get("/result-statuses", all="true")}
         return self._statuses
 
     async def status_name(self, status_id: str | None) -> str:

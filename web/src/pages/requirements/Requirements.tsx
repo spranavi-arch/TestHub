@@ -28,7 +28,7 @@ import { Button } from "../../components/ui/Button";
 import { Drawer } from "../../components/ui/Drawer";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { Field, FormError } from "../../components/ui/Field";
-import { Input } from "../../components/ui/Input";
+import { Checkbox, Input } from "../../components/ui/Input";
 import {
   MenuContent,
   MenuItem,
@@ -89,11 +89,27 @@ export function RequirementsPage() {
   const openId = params.get("requirement");
   const [q, setQ] = useState("");
   const [tags, setTags] = useState<string[]>([]);
+  // Kept in the URL (?uncovered=1), so the dashboard's coverage link and a reload both work.
+  const uncovered = params.get("uncovered") === "1";
+  const setUncovered = (on: boolean) =>
+    setParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        if (on) next.set("uncovered", "1");
+        else next.delete("uncovered");
+        return next;
+      },
+      { replace: true },
+    );
   const [creating, setCreating] = useState(false);
   const [helpHidden, setHelpHidden] = useState(
     () => localStorage.getItem(HELP_KEY) === "1",
   );
-  const list = useRequirements(projectId, { q: q.trim() || undefined, tags });
+  const list = useRequirements(projectId, {
+    q: q.trim() || undefined,
+    tags,
+    uncovered,
+  });
   const all = useRequirements(projectId);
   const allTags = useMemo(() => {
     const seen = new Map<string, string>();
@@ -107,7 +123,15 @@ export function RequirementsPage() {
   const project = me.projects.find((p) => p.id === projectId);
   const canEdit = can(me, projectId, "requirement.edit");
   const open = (id: string | null) =>
-    setParams(id ? { requirement: id } : {}, { replace: true });
+    setParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        if (id) next.set("requirement", id);
+        else next.delete("requirement");
+        return next;
+      },
+      { replace: true },
+    );
   const toggleTag = (t: string) =>
     setTags((prev) =>
       prev.some((x) => x.toLowerCase() === t.toLowerCase())
@@ -191,6 +215,13 @@ export function RequirementsPage() {
             })}
           </div>
         )}
+        <label className="ml-auto flex items-center gap-1.5 text-sm whitespace-nowrap">
+          <Checkbox
+            checked={uncovered}
+            onChange={(e) => setUncovered(e.target.checked)}
+          />
+          Only without test cases
+        </label>
       </div>
 
       {list.isPending ? (
@@ -199,19 +230,22 @@ export function RequirementsPage() {
         <EmptyState
           icon={FileCheck2}
           title={
-            q.trim() || tags.length
+            q.trim() || tags.length || uncovered
               ? "No requirements match"
               : "No requirements yet"
           }
           text={
-            q.trim() || tags.length
-              ? "Try another search or tag."
-              : "Add the requirements this project must meet, then link the test cases that check them."
+            uncovered && !q.trim() && !tags.length
+              ? "Every requirement has at least one test case."
+              : q.trim() || tags.length
+                ? "Try another search or tag."
+                : "Add the requirements this project must meet, then link the test cases that check them."
           }
           action={
             canEdit &&
             !q.trim() &&
-            !tags.length && (
+            !tags.length &&
+            !uncovered && (
               <Button onClick={() => setCreating(true)}>
                 <Plus className="size-4" /> New requirement
               </Button>

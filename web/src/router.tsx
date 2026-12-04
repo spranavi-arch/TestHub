@@ -16,6 +16,7 @@ import { AcceptInvite } from "./pages/auth/AcceptInvite";
 import { Login } from "./pages/auth/Login";
 import { Signup } from "./pages/auth/Signup";
 import { MyWork } from "./pages/MyWork";
+import { Overview } from "./pages/Overview";
 import { Welcome } from "./pages/onboarding/Welcome";
 import { Profile } from "./pages/Profile";
 import { TestCases } from "./pages/cases/TestCases";
@@ -50,6 +51,7 @@ export const router = createBrowserRouter([
       { index: true, element: <Navigate to="/projects" replace /> },
       { path: "my-work", element: <MyWork /> },
       { path: "projects", element: <Projects /> },
+      { path: "overview", element: <Overview /> },
       { path: "projects/:projectId", element: <ProjectHome /> },
       { path: "projects/:projectId/cases", element: <TestCases /> },
       { path: "projects/:projectId/runs", element: <TestRuns key="runs" /> },

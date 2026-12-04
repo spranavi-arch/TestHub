@@ -77,6 +77,8 @@ async def create_issue(
     priority: str = "medium",
     assignee_id: uuid.UUID | None = None,
     due_date=None,
+    estimate_minutes: int | None = None,
+    time_spent_minutes: int | None = None,
     result_ids: Iterable[uuid.UUID] = (),
     automatic: bool = False,
 ) -> Issue:
@@ -86,6 +88,7 @@ async def create_issue(
         number=await next_number(db, user.org_id, "issue", scope_id=project_id),
         title=title, description=clean_html(description), priority=priority,
         assignee_id=assignee_id, reporter_id=user.id, due_date=due_date,
+        estimate_minutes=estimate_minutes, time_spent_minutes=time_spent_minutes,
     )
     db.add(issue)
     await db.flush()

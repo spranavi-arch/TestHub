@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.notify import KINDS
 from app.core.tenancy import get_current_user, get_db
 from app.models import Notification, User
-from app.schemas.collab import EmailPreference, EmailPreferencesIn, MarkRead, NotificationList, NotificationOut
+from app.schemas.collab import EmailPreference, EmailPreferencesIn, MarkRead, NotificationList, NotificationOut, NotificationSummary
 
 router = APIRouter(prefix="/me", tags=["notifications"])
 
@@ -44,6 +44,15 @@ async def my_notifications(
         ],
         unread=unread or 0,
     )
+
+
+@router.get("/notifications/summary", response_model=NotificationSummary)
+async def notification_summary(user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> NotificationSummary:
+    """Unread count and the newest notification's time. The bell polls this and fetches the list only on a change."""
+    mine = Notification.user_id == user.id
+    unread = await db.scalar(select(func.count()).select_from(Notification).where(mine, Notification.read_at.is_(None)))
+    latest = await db.scalar(select(func.max(Notification.created_at)).where(mine))
+    return NotificationSummary(unread=unread or 0, latest_at=latest)
 
 
 @router.post("/notifications/read", response_model=dict)

@@ -25,6 +25,7 @@ from app.core.keys import next_number
 from app.core.permissions import Access, load_for, require_access
 from app.core.richtext import clean_html
 from app.core.tenancy import get_current_user, get_db
+from app.core.text_search import key_number, like
 from app.core.tracking import clean_references, requirement_key, requirements_for_case
 from app.models import CustomField, FieldSet, Result, RunCase, Section, TestCase, TestCaseType, TestCaseVersion, TestRun, TestSuite, User
 from app.routers.repository import load_section
@@ -115,7 +116,7 @@ async def custom_filters(db: AsyncSession, filters: list[str]) -> list:
             else:
                 conditions.append(~TestCase.custom_values.contains({key: True}))
         elif field.type in ("text", "textarea", "url"):
-            conditions.append(TestCase.custom_values[key].astext.ilike(f"%{value}%"))
+            conditions.append(TestCase.custom_values[key].astext.ilike(like(value)))
         elif field.type == "integer":
             try:
                 conditions.append(TestCase.custom_values.contains({key: int(value)}))
@@ -204,7 +205,7 @@ async def list_cases(
     offset: int = Query(0, ge=0),
     limit: int = Query(100, ge=1, le=500),
 ) -> CasePage:
-    query = await case_list_query(db, access.project.id, suite_id, section_id, type_id, priority, q, cf, automated)
+    query = await case_list_query(db, access.project.id, suite_id, section_id, type_id, priority, q, cf, automated, access.project.key)
     total = await db.scalar(select(func.count()).select_from(query.subquery())) or 0
     rows = (
         await db.execute(
@@ -220,7 +221,7 @@ async def list_cases(
     return CasePage(items=items, total=total)
 
 
-async def case_list_query(db, project_id, suite_id, section_id, type_id, priority, q, cf, automated=None):
+async def case_list_query(db, project_id, suite_id, section_id, type_id, priority, q, cf, automated=None, project_key=None):
     """The case list's filters; shared with the CSV export."""
     query = _list_query().where(TestCase.project_id == project_id)
     if automated is not None:
@@ -235,15 +236,15 @@ async def case_list_query(db, project_id, suite_id, section_id, type_id, priorit
         query = query.where(TestCase.priority.in_(priority))
     if q and q.strip():
         term = q.strip()
-        key_number = term.rsplit("-", 1)[-1]
+        number = key_number(term, project_key) if project_key else None
         conditions = [
-            TestCase.title.ilike(f"%{term}%"),
+            TestCase.title.ilike(like(term)),
             func.lower(TestCase.external_id) == term.lower(),
             func.lower(TestCase.automation_id) == term.lower(),
             func.lower(TestCase.user_story) == term.lower(),
         ]
-        if key_number.isdigit():
-            conditions.append(TestCase.number == int(key_number))
+        if number is not None:
+            conditions.append(TestCase.number == number)
         query = query.where(or_(*conditions))
     for condition in await custom_filters(db, cf):
         query = query.where(condition)

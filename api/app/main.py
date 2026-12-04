@@ -26,10 +26,12 @@ from app.routers import (
     issues,
     notifications,
     onboarding,
+    overview,
     plans,
     project_dashboard,
     projects,
     repository,
+    reports,
     requirements,
     roles,
     runs,
@@ -126,6 +128,8 @@ api.include_router(admin_data.router)
 api.include_router(project_dashboard.router)
 api.include_router(tokens.router)
 api.include_router(search.router)
+api.include_router(overview.router)
+api.include_router(reports.router)
 api.add_api_route("/health", health, methods=["GET"], tags=["health"])
 app.include_router(api)
 # MCP server for Claude (streamable HTTP; needs an API token). See README "Connect Claude".

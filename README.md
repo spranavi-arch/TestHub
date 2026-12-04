@@ -201,15 +201,22 @@ Things to ask Claude:
 - "Mark every untested case in MM-R5 as passed", "Resolve MM-I3 with the comment 'fixed in 2.4'".
 - "Add Tess to Billing Portal as a Tester" or "Invite sam@example.com as a Tester on Matter Manager" (admins).
 
-Claude can do what you can do in the app (Phase 4A), using 69 tools:
-- **26 that only read:** search across projects (Phase 4B), projects, suites, cases and their history, runs and one case's results, failures, plans, issues, requirements, comments, members, activity, notifications, my work, statuses, and for admins the recycle bin and invitations.
-- **35 that change things:**
+Claude can do what you can do in the app (Phase 4A), using 59 tools (merged from 71 in Phase 4D, so look-alike tools are one tool):
+- **25 that only read:**
+  - `get` shows any item by its key: a case, run, plan, issue or requirement;
+  - search across projects (Phase 4B), and a comparison of all your projects and flaky tests (Phase 4C);
+  - projects, suites, cases and their history, runs and one case's results, failures, plans, issues, requirements, comments, members, activity, notifications, my work and statuses;
+  - for admins, the recycle bin and invitations.
+- **32 that change things:**
   - suites, sections and cases, with every case field: type, estimate, custom fields by name, references, IDs, Automated, User story;
   - bulk edits and moves;
-  - runs: edit, lock, add or remove cases, record results one at a time or in bulk, edit your own results;
-  - plans, issues and their status, requirements and their linked cases, comments;
+  - runs: edit, lock or unlock (`lock_run`), add or remove cases, record results (`add_results`, for one case or many), edit your own results;
+  - plans, issues (with estimate and time spent) and their status, linking or unlinking an issue to a result (`link_issue`), requirements and their linked cases, comments;
   - for admins: projects, members, invitations, deactivating people, restoring from the recycle bin.
-- **8 that delete.** All of them move things to the recycle bin, where an admin can restore them. Revoking an invitation is the one exception: it can't be undone, but you can invite the person again. These tools are marked destructive, so Claude Code always asks before using them.
+- **2 that delete:**
+  - `delete` takes several items at once: keys of cases, runs, plans, issues and requirements, plus suites and sections by name. It moves them all to the recycle bin, where an admin can restore them, and reports each item on its own line.
+  - `revoke_invite` can't be undone, but you can invite the person again.
+  - Both are marked destructive, so Claude Code always asks before using them.
 
 Left out on purpose: signing in, passwords and tokens (they need a browser session); CSV import and file uploads; drag-and-drop ordering; your own profile and notification settings; organisation configuration (custom fields, field sets, case types, roles, statuses, settings); and permanent deletes (purging the recycle bin, deleting a result or comment, deleting a project). A test (`test_every_write_route_has_a_tool_or_a_reason`) fails if a new API action has neither a tool nor a reason.
 
@@ -254,11 +261,58 @@ The claude.ai and Claude Desktop connectors need TestHub on a public HTTPS addre
 4. In Claude Code ask "find anything about refunds". Claude uses the new `search` tool.
 5. **Profile › API tokens › Connect Claude**: follow the steps above; `claude mcp list` shows ✓ Connected. Try the **Team repo** tab with `TESTHUB_TOKEN` set.
 
+## Phase 4C: manual check (overview, automation and CSV export)
+
+1. In the sidebar, under General, open **Overview** (shown when your role includes Dashboard › View in at least one project). Every such project is one row: test cases, % automated, active and overdue runs, results, % passed, failed and open issues. Click a column heading to sort; switch between 7, 30 and 90 days.
+   - The **People** table shows each person's results in the period and the cases still waiting for them in active runs (untested or retest), with their estimate.
+   - The download icon on each table saves it as CSV.
+2. Open a project dashboard.
+   - The **Test cases** tile shows how many are automated.
+   - **Automation by suite** shows each suite's share of automated cases.
+   - **Test cases and coverage** shows cases by priority and type, and how many requirements have no test cases. That link opens Requirements with **Only without test cases** ticked.
+3. Every dashboard card has a download icon next to "Show as table". The CSV holds the same numbers as the card. Run dashboards have it too (burndown, sections, failure rate, workload).
+4. In the **Execution matrix**, cases that both passed and failed in the shown runs get a **Flaky** badge. Tick **Only flaky cases** to see just those; the matrix download keeps your filters.
+5. Sign in as a Tester: there is no Overview link, because Testers don't have Dashboard › View.
+6. In Claude Code ask "compare all my projects for the last 30 days" and "which tests are flaky in Matter Manager?". Claude uses `compare_projects` and `flaky_tests`.
+
+## Phase 4D: manual check (PDF run report and fewer Claude tools)
+
+1. Open any run and click **PDF** in the header. The button shows "Preparing PDF…" for a few seconds, then `MM-R…-run-report-<date>.pdf` downloads.
+2. Open the PDF. It contains:
+   - the summary tiles and the status bar with counts;
+   - details and a burndown chart (for runs at least 2 days old);
+   - breakdown by section, failure rate by suite and workload;
+   - failed and blocked cases, with their latest comment and linked issues;
+   - every case in the run, on its own page.
+3. Sign in as a Tester and download the same run's PDF. The workload shows "hidden" for other people's time, like the screen does.
+4. A role without Test cases › View (need to know) gets only the cases assigned to them.
+5. PDFs are kept 7 days. After that the download link says the PDF has expired: click **PDF** again.
+6. In Claude Code:
+   - ask "show me MM-7 and MM-I1": it uses `get`;
+   - ask "lock MM-R5, then unlock it": it uses `lock_run`;
+   - ask "delete issues MM-I9 and MM-I10 and run MM-R7": it uses one `delete` call;
+   - ask it to restore them from the recycle bin.
+
+## Phase 4E: manual check (issues and custom statuses)
+
+1. **Issues › New issue:** set an estimate (minutes) and attach a screenshot before saving. The issue panel shows the estimate and the file. **Edit** it and set time spent; **History** says "changed the time spent to 45m". The list gains an **Estimate / spent** column.
+2. An issue takes up to 5 files. A role with only Issues › View can open them but not add or remove them.
+3. Tick two issues and click **Delete** in the bar. Both move to **Admin › Recycle bin**, each showing who deleted it. Testers don't see the checkboxes (they have no Issues › Delete).
+4. **Admin › Statuses › Add status:** add "Deferred", tick **Final**.
+   - It appears in the run's result buttons. Recording it raises the run's % complete, but never % passed or failed. Requirements count it as in progress.
+   - **Deactivate** it: it leaves the result buttons and moves to **Inactive**, while results already recorded still show "Deferred". **Reactivate** brings it back.
+   - Up to 5 custom statuses. The built-in five can be renamed and recoloured but keep their meaning.
+5. **Notifications:** the bell polls a small summary every 30 seconds while the tab is visible and loads the list only when something changed. Mention someone in a comment; within 30 seconds their bell shows it. Polling is kept on purpose; live push (server-sent events) would need long-lived connections and Redis fan-out, which isn't worth it for a bell that may be 30 seconds late.
+6. **Filters (checked across the app on 2026-12-04):**
+   - Searching for `%` or `_` finds those characters literally, and searching descriptions ignores HTML tags (searching "strong" no longer matches bold text).
+   - A key from another project (`PP-3` while in MM) no longer matches a case with the same number.
+   - The people filters (Issues, Activity) and the issue assignee list include org admins, not only project members.
+   - **Admin › Audit log** with an area filter includes bulk actions (`cases.bulk_*`), and has the Statuses and Settings areas.
+   - The case search box follows the URL (Back/Forward), and Requirements › Uncovered stays ticked after a reload.
+
 ## Not built yet
 | Item | Comes in |
 |---|---|
-| Reports and the PDF run report | Phase 4C and 4D |
-| Issue attachments, time and bulk delete; custom result statuses | Phase 4E |
 | Bicep files in `infra/`, backups, OAuth for claude.ai connectors | Phase 5 / when an Azure account exists |
 
 ## Future scope
@@ -267,6 +321,7 @@ These were decided against for now (2026-12-04) and may come back later:
 - Integrations: Azure DevOps (work items and bugs), importing Playwright, JUnit or CLI test results, Teams and Slack notifications, and webhooks.
 - A short help box at the top of every page that each person can close (dropped from 4B on 2026-12-04).
 - A collapsible sidebar and a phone layout, including a less cramped case table when the case detail pane is open (dropped from 4B on 2026-12-04).
+- A report builder with saved reports (dropped from 4C on 2026-12-04, because the dashboards, the Overview and CSV export cover what the QA team needs today). It comes back if the team asks for it at Gate E.
 
 ## Moving to Azure later
 

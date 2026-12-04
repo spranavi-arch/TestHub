@@ -1,7 +1,7 @@
 """MCP tools for test runs and results."""
 
 from datetime import date
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any
 
 from mcp.server.mcpserver import Context
 from mcp.server.mcpserver.exceptions import ToolError
@@ -10,8 +10,7 @@ from pydantic import Field
 from app.mcp import resolve
 from app.mcp.client import Api
 from app.mcp.common import (
-    DELETE, READ, WRITE, OptionalProject, Priority, ProjectRef, RunRef, StepsArg, counts, dump, mcp, perms,
-    run_brief, run_case_brief, steps_body,
+    READ, WRITE, OptionalProject, ProjectRef, RunRef, dump, mcp,
 )
 
 __all__: list[str] = []
@@ -99,30 +98,6 @@ async def assign_cases(
     return f"Unassigned {n} test case{plural} in {r['key']} {r['name']}."
 
 
-@mcp.tool(annotations=WRITE, structured_output=False)
-async def add_result(
-    case_key: Annotated[str, Field(description="Test case key, like MM-12")],
-    status: Annotated[str, Field(description="Result status name, e.g. Passed or Failed")],
-    ctx: Context,
-    run: RunRef = None,
-    project: OptionalProject = None,
-    comment: str = "",
-    time_spent_min: Annotated[int | None, Field(ge=0, le=100_000)] = None,
-) -> str:
-    """Record a test result for a case in a run."""
-    api = Api.from_ctx(ctx)
-    if not run and not project:
-        project = case_key.split("-", 1)[0]
-    r = await resolve.run(api, run, project)
-    rc = await resolve.run_case(api, r["id"], case_key)
-    sid = await resolve.status_id(api, status)
-    body: dict[str, Any] = {"status_id": sid, "comment": comment}
-    if time_spent_min is not None:
-        body["time_spent_min"] = time_spent_min
-    await api.post(f"/run-cases/{rc['id']}/results", body)
-    return f"Recorded {await api.status_name(sid)} for {rc['key']} {rc['title']} in {r['key']} {r['name']}."
-
-
 # ------------------------------------------------------------------ more run tools (Phase 4A)
 CaseKeyList = Annotated[list[str] | None, Field(description="Test case keys, like MM-12")]
 
@@ -201,21 +176,17 @@ async def update_run(
 
 
 @mcp.tool(annotations=WRITE, structured_output=False)
-async def lock_run(ctx: Context, run: RunRef = None, project: OptionalProject = None) -> str:
-    """Lock a finished test run so its results can't change."""
+async def lock_run(
+    ctx: Context,
+    run: RunRef = None,
+    project: OptionalProject = None,
+    locked: Annotated[bool, Field(description="false unlocks the run so results can be recorded again")] = True,
+) -> str:
+    """Lock a finished test run so its results can't change, or unlock it (locked=false)."""
     api = Api.from_ctx(ctx)
     r = await resolve.run(api, run, project)
-    out = await api.post(f"/runs/{r['id']}/lock", {})
-    return f"Locked {out['key']} {out['name']}."
-
-
-@mcp.tool(annotations=WRITE, structured_output=False)
-async def unlock_run(ctx: Context, run: RunRef = None, project: OptionalProject = None) -> str:
-    """Unlock a locked test run so results can be recorded again."""
-    api = Api.from_ctx(ctx)
-    r = await resolve.run(api, run, project)
-    out = await api.post(f"/runs/{r['id']}/unlock", {})
-    return f"Unlocked {out['key']} {out['name']}."
+    out = await api.post(f"/runs/{r['id']}/{'lock' if locked else 'unlock'}", {})
+    return f"{'Locked' if locked else 'Unlocked'} {out['key']} {out['name']}."
 
 
 @mcp.tool(annotations=WRITE, structured_output=False)
@@ -260,38 +231,6 @@ async def change_run_selection(
 
 
 @mcp.tool(annotations=WRITE, structured_output=False)
-async def add_results_bulk(
-    status: Annotated[str, Field(description="Result status name, e.g. Passed")],
-    ctx: Context,
-    run: RunRef = None,
-    project: OptionalProject = None,
-    case_keys: CaseKeyList = None,
-    where_status: Annotated[
-        str | None, Field(description="Instead of case keys: every case whose current status is this, e.g. Untested")
-    ] = None,
-    comment: str = "",
-    time_spent_min: Annotated[int | None, Field(ge=0, le=100_000)] = None,
-) -> str:
-    """Record the same result for many cases in a run at once."""
-    api = Api.from_ctx(ctx)
-    r = await resolve.run(api, run, project)
-    if case_keys:
-        ids = [(await resolve.run_case(api, r["id"], k))["id"] for k in case_keys]
-    elif where_status:
-        sid = await resolve.status_id(api, where_status)
-        ids = [rc["id"] for rc in await _all_run_cases(api, r["id"]) if rc["status_id"] == sid]
-    else:
-        raise ToolError("Give case keys, or where_status to pick cases by their current status.")
-    if not ids:
-        raise ToolError("No test cases match.")
-    body: dict[str, Any] = {"run_case_ids": ids, "status_id": await resolve.status_id(api, status), "comment": comment}
-    if time_spent_min is not None:
-        body["time_spent_min"] = time_spent_min
-    out = await api.post(f"/runs/{r['id']}/results/bulk", body)
-    return f"Recorded {await api.status_name(body['status_id'])} for {out['count']} test case{'' if out['count'] == 1 else 's'} in {r['key']}."
-
-
-@mcp.tool(annotations=WRITE, structured_output=False)
 async def edit_result(
     case_key: Annotated[str, Field(description="Test case key, like MM-12")],
     ctx: Context,
@@ -324,10 +263,40 @@ async def edit_result(
     return f"Updated your result for {rc['key']} in {r['key']}."
 
 
-@mcp.tool(annotations=DELETE, structured_output=False)
-async def delete_run(ctx: Context, run: Annotated[str, Field(description="Run key, like MM-R3, or name")], project: OptionalProject = None) -> str:
-    """Move a test run, with its results, to the recycle bin. An admin can restore it."""
+@mcp.tool(annotations=WRITE, structured_output=False)
+async def add_results(
+    status: Annotated[str, Field(description="Result status name, e.g. Passed or Failed")],
+    ctx: Context,
+    case_keys: CaseKeyList = None,
+    where_status: Annotated[
+        str | None, Field(description="Instead of case keys: every case whose current status is this, e.g. Untested")
+    ] = None,
+    run: RunRef = None,
+    project: OptionalProject = None,
+    comment: str = "",
+    time_spent_min: Annotated[int | None, Field(ge=0, le=100_000)] = None,
+) -> str:
+    """Record a test result for one case, or the same result for many cases, in a run. Pick the cases by key,
+    or with where_status (e.g. every Untested case). Without a run, the project's latest run is used."""
     api = Api.from_ctx(ctx)
+    if not run and not project and case_keys:
+        project = case_keys[0].split("-", 1)[0]
     r = await resolve.run(api, run, project)
-    await api.request("DELETE", f"/runs/{r['id']}")
-    return f"Moved {r['key']} {r['name']} to the recycle bin."
+    sid = await resolve.status_id(api, status)
+    extra: dict[str, Any] = {} if time_spent_min is None else {"time_spent_min": time_spent_min}
+    if case_keys and len(case_keys) == 1 and not where_status:
+        rc = await resolve.run_case(api, r["id"], case_keys[0])
+        await api.post(f"/run-cases/{rc['id']}/results", {"status_id": sid, "comment": comment} | extra)
+        return f"Recorded {await api.status_name(sid)} for {rc['key']} {rc['title']} in {r['key']} {r['name']}."
+    if case_keys:
+        ids = [(await resolve.run_case(api, r["id"], k))["id"] for k in case_keys]
+    elif where_status:
+        where = await resolve.status_id(api, where_status)
+        ids = [rc["id"] for rc in await _all_run_cases(api, r["id"]) if rc["status_id"] == where]
+    else:
+        raise ToolError("Give case keys, or where_status to pick cases by their current status.")
+    if not ids:
+        raise ToolError("No test cases match.")
+    out = await api.post(f"/runs/{r['id']}/results/bulk", {"run_case_ids": ids, "status_id": sid, "comment": comment} | extra)
+    n = out["count"]
+    return f"Recorded {await api.status_name(sid)} for {n} test case{'' if n == 1 else 's'} in {r['key']}."

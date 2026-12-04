@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-import { useActivityFeed, useMembers } from "../../api/hooks";
+import { useActivityFeed, useProjectPeople } from "../../api/hooks";
 import { Button } from "../../components/ui/Button";
 import { Input, Select } from "../../components/ui/Input";
 import { Spinner } from "../../components/ui/Spinner";
@@ -31,7 +31,7 @@ export function ActivityFeed({
   projectId: string;
   timeZone?: string;
 }) {
-  const { data: members = [] } = useMembers(projectId);
+  const { data: members = [] } = useProjectPeople(projectId);
   const [actor, setActor] = useState("");
   const [kind, setKind] = useState("");
   const [from, setFrom] = useState("");

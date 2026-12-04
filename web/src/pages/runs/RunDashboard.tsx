@@ -24,6 +24,7 @@ import {
   BarList,
   Card,
   ChartCard,
+  CsvLink,
   StackedStatusBar,
   Stat,
   shortDay,
@@ -120,14 +121,20 @@ export function RunDashboardView({
         </div>
       </Card>
 
-      <Burndown data={data} />
+      <Burndown data={data} download={runCsv(runId, "burndown")} />
 
       <div className="grid gap-5 lg:grid-cols-2">
-        <SectionBreakdownCard data={data} byId={byId} list={list} />
+        <SectionBreakdownCard
+          data={data}
+          byId={byId}
+          list={list}
+          download={runCsv(runId, "sections")}
+        />
         <ChartCard
           title="Failure rate by suite"
           subtitle="Share of tested cases whose current status is Failed."
           empty={!data.failure_by_suite.length && "No case has a result yet."}
+          download={runCsv(runId, "suites")}
           chart={
             <BarList
               max={100}
@@ -171,20 +178,27 @@ export function RunDashboardView({
         />
       </div>
 
-      <Workload data={data} />
+      <Workload data={data} download={runCsv(runId, "people")} />
       <RecentResults data={data} byId={byId} />
     </div>
   );
+}
+
+/** URL of a run dashboard card's CSV download. */
+function runCsv(runId: string, card: string) {
+  return `/api/v1/runs/${runId}/dashboard/export.csv?card=${card}`;
 }
 
 function SectionBreakdownCard({
   data,
   byId,
   list,
+  download,
 }: {
   data: RunDashboard;
   byId: Map<string, ResultStatus>;
   list: ResultStatus[];
+  download: string;
 }) {
   const rows = data.breakdown_by_section;
   const used = list.filter((s) =>
@@ -195,6 +209,7 @@ function SectionBreakdownCard({
       title="Breakdown by section"
       subtitle="Status of the cases in each section."
       empty={!rows.length && "This run has no test cases."}
+      download={download}
       chart={
         <ul className="max-h-72 space-y-2.5 overflow-y-auto">
           {rows.map((r) => (
@@ -386,7 +401,13 @@ export function RunDetailsView({
   );
 }
 
-function Burndown({ data }: { data: RunDashboard }) {
+function Burndown({
+  data,
+  download,
+}: {
+  data: RunDashboard;
+  download: string;
+}) {
   const [asTable, setAsTable] = useState(false);
   const points = data.burndown;
   const deadline = data.run.deadline;
@@ -415,7 +436,12 @@ function Burndown({ data }: { data: RunDashboard }) {
           ? "Cases without a final result at the end of each day, against a straight line to the deadline."
           : "Cases without a final result at the end of each day. Set a deadline to see the ideal line."
       }
-      action={toggle}
+      action={
+        <div className="flex items-center gap-2">
+          {toggle}
+          <CsvLink href={download} label="Burndown" />
+        </div>
+      }
     >
       {asTable ? (
         <BurndownTable points={points} />
@@ -605,12 +631,19 @@ function BurndownTable({ points }: { points: BurndownPoint[] }) {
   );
 }
 
-function Workload({ data }: { data: RunDashboard }) {
+function Workload({
+  data,
+  download,
+}: {
+  data: RunDashboard;
+  download: string;
+}) {
   const rows = data.workload;
   const most = Math.max(1, ...rows.map((r) => r.cases));
   return (
     <Card
       title="Workload"
+      action={rows.length > 0 && <CsvLink href={download} label="Workload" />}
       subtitle={
         data.can_see_everyones_time
           ? "Assigned cases, progress, estimates and time logged per person."

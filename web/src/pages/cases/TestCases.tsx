@@ -28,7 +28,7 @@ import {
   Search,
   Trash2,
 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useSearchParams } from "react-router";
 
 import { api, errorText } from "../../api/client";
@@ -104,10 +104,21 @@ export function TestCases() {
     // Only write when the text changed: a no-op write right after load would
     // overwrite other params set meanwhile (e.g. a case opened within 250 ms).
     if (search.trim() === (params.get("q") ?? "")) return;
-    const t = setTimeout(() => update({ q: search.trim() || null }), 250);
+    const t = setTimeout(() => {
+      written.current = search.trim();
+      update({ q: search.trim() || null });
+    }, 250);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [search]);
+  // The URL changed some other way (sidebar link, back button): show what is really filtering.
+  const written = useRef(params.get("q") ?? "");
+  const urlQ = params.get("q") ?? "";
+  useEffect(() => {
+    if (urlQ === written.current) return;
+    written.current = urlQ;
+    setSearch(urlQ);
+  }, [urlQ]);
 
   const query = {
     suite_id: scope.sectionId ? undefined : scope.suiteId,

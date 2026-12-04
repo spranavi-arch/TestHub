@@ -14,6 +14,7 @@ import {
 } from "recharts";
 
 import {
+  matrixParams,
   useExecutionMatrix,
   useIssues,
   useMembers,
@@ -25,6 +26,7 @@ import {
 import type {
   Me,
   ProjectDashboard,
+  RepositoryStats,
   ResultStatus,
   StatusCount,
 } from "../../api/types";
@@ -32,6 +34,8 @@ import {
   BarList,
   Card,
   ChartCard,
+  CsvLink,
+  RangeToggle,
   StackedStatusBar,
   Stat,
   StatusLegend,
@@ -46,13 +50,24 @@ import { can } from "../../lib/perms";
 import { StatusPill } from "../runs/Status";
 import { ActivityFeed } from "./ActivityFeed";
 
-const RANGES = [7, 30, 90] as const;
 const AXIS_TICK = { fill: "var(--color-muted)", fontSize: 11 };
 const GRID = {
   vertical: false,
   stroke: "var(--color-border)",
   strokeWidth: 1,
 } as const;
+
+const PRIORITY_LABELS: Record<string, string> = {
+  critical: "Critical",
+  high: "High",
+  medium: "Medium",
+  low: "Low",
+};
+
+/** URL of a project dashboard card's CSV download. */
+function cardCsv(projectId: string, card: string, params: string) {
+  return `/api/v1/projects/${projectId}/dashboard/export.csv?card=${card}&${params}`;
+}
 
 /** The body of /projects/:id. Charts need Dashboard › View; others get a simple overview. */
 export function ProjectDashboardView({
@@ -100,6 +115,8 @@ function FullDashboard({ projectId }: { projectId: string }) {
     );
   const t = data.tiles;
   const range = `last ${days} days`;
+  const csv = (card: string) => cardCsv(projectId, card, `days=${days}`);
+  const repo = data.repository;
 
   return (
     <>
@@ -110,35 +127,14 @@ function FullDashboard({ projectId }: { projectId: string }) {
             · results since {formatDay(data.since)}
           </span>
         </h2>
-        <div
-          role="radiogroup"
-          aria-label="Date range"
-          className={clsx(
-            "inline-flex rounded-md border border-border bg-surface p-0.5",
-            isFetching && "opacity-70",
-          )}
-        >
-          {RANGES.map((d) => (
-            <button
-              key={d}
-              type="button"
-              role="radio"
-              aria-checked={days === d}
-              onClick={() => setDays(d)}
-              className={clsx(
-                "rounded px-3 py-1 text-xs font-medium",
-                days === d ? "bg-brand text-white" : "text-muted hover:text-fg",
-              )}
-            >
-              {d} days
-            </button>
-          ))}
-        </div>
+        <RangeToggle days={days} onChange={setDays} busy={isFetching} />
       </div>
 
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
         <Stat label="Test cases" value={String(t.cases)}>
-          in the repository
+          {repo
+            ? `${repo.automated} automated (${repo.percent_automated}%)`
+            : "in the repository"}
         </Stat>
         <Stat label="Active runs" value={String(t.active_runs)}>
           {t.overdue_runs ? `${t.overdue_runs} overdue` : "none overdue"}
@@ -160,13 +156,20 @@ function FullDashboard({ projectId }: { projectId: string }) {
         </Stat>
       </div>
 
-      <DailyChart data={data} byId={byId} list={list} range={range} />
+      <DailyChart
+        data={data}
+        byId={byId}
+        list={list}
+        range={range}
+        download={csv("daily")}
+      />
 
       <div className="grid gap-5 lg:grid-cols-2">
         <ChartCard
           title="Status of active runs"
           subtitle="Current status of every case in runs that aren't locked."
           empty={!data.status_breakdown.length && "No active runs."}
+          download={csv("status")}
           chart={
             <div className="space-y-3 py-2">
               <StackedStatusBar
@@ -183,6 +186,7 @@ function FullDashboard({ projectId }: { projectId: string }) {
           title="Failure rate by suite"
           subtitle={`Share of results marked Failed, ${range}.`}
           empty={!data.failure_by_suite.length && `No results in the ${range}.`}
+          download={csv("suites")}
           chart={
             <BarList
               max={100}
@@ -237,6 +241,7 @@ function FullDashboard({ projectId }: { projectId: string }) {
           ]}
           empty="No cases in active runs."
           format={(v) => String(v)}
+          download={csv("people")}
         />
         <PeopleChart
           title="Planned vs actual time"
@@ -250,8 +255,17 @@ function FullDashboard({ projectId }: { projectId: string }) {
           ]}
           empty="No estimates or logged time yet."
           format={(v) => formatMinutes(v) || "0m"}
+          download={csv("people")}
         />
       </div>
+
+      {repo && (
+        <Repository
+          projectId={projectId}
+          repo={repo}
+          download={csv("automation")}
+        />
+      )}
 
       <Matrix projectId={projectId} byId={byId} />
     </>
@@ -268,11 +282,13 @@ function DailyChart({
   byId,
   list,
   range,
+  download,
 }: {
   data: ProjectDashboard;
   byId: Map<string, ResultStatus>;
   list: ResultStatus[];
   range: string;
+  download: string;
 }) {
   const used = new Set(
     data.daily.flatMap((d) => d.counts.map((c) => c.status_id)),
@@ -292,6 +308,7 @@ function DailyChart({
       title="Results per day"
       subtitle={`Results recorded each day by status, ${range}.`}
       empty={!withResults.length && `No results in the ${range}.`}
+      download={download}
       chart={
         <div
           className="h-64"
@@ -465,6 +482,7 @@ function PeopleChart({
   series,
   empty,
   format,
+  download,
 }: {
   title: string;
   subtitle: string;
@@ -472,6 +490,7 @@ function PeopleChart({
   series: { key: PersonKey; name: string; ref?: boolean }[];
   empty: string;
   format: (v: number) => string;
+  download: string;
 }) {
   const color = (ref?: boolean) =>
     ref ? "var(--color-chart-ref)" : "var(--color-chart-1)";
@@ -480,6 +499,7 @@ function PeopleChart({
       title={title}
       subtitle={subtitle}
       empty={!rows.length && empty}
+      download={download}
       chart={
         <div
           style={{ height: Math.max(140, 48 * rows.length + 48) }}
@@ -604,6 +624,124 @@ function PeopleTooltip({
   );
 }
 
+// ---------------------------------------------------------------- automation and coverage
+
+function Repository({
+  projectId,
+  repo,
+  download,
+}: {
+  projectId: string;
+  repo: RepositoryStats;
+  download: string;
+}) {
+  const suites = repo.by_suite.filter((s) => s.cases > 0);
+  const pct = (part: number, whole: number) =>
+    whole ? Math.round((100 * part) / whole) : 0;
+  return (
+    <div className="grid gap-5 lg:grid-cols-2">
+      <ChartCard
+        title="Automation by suite"
+        subtitle={`Share of each suite's test cases marked Automated. ${repo.automated} of ${repo.cases} in all (${repo.percent_automated}%).`}
+        empty={!suites.length && "No test cases yet."}
+        download={download}
+        chart={
+          <BarList
+            max={100}
+            format={(v) => `${v}%`}
+            rows={suites.map((s) => ({
+              key: s.suite_id,
+              label: s.suite_name,
+              value: pct(s.automated, s.cases),
+              note: `${s.automated} of ${s.cases}`,
+            }))}
+          />
+        }
+        table={
+          <Table>
+            <THead>
+              <tr>
+                <TH>Suite</TH>
+                <TH className="text-right">Cases</TH>
+                <TH className="text-right">Automated</TH>
+                <TH className="text-right">Manual</TH>
+                <TH className="text-right">Automated %</TH>
+              </tr>
+            </THead>
+            <tbody>
+              {suites.map((s) => (
+                <TR key={s.suite_id}>
+                  <TD className="py-1.5">{s.suite_name}</TD>
+                  <TD className="py-1.5 text-right tabular-nums">{s.cases}</TD>
+                  <TD className="py-1.5 text-right tabular-nums">
+                    {s.automated}
+                  </TD>
+                  <TD className="py-1.5 text-right tabular-nums">
+                    {s.cases - s.automated}
+                  </TD>
+                  <TD className="py-1.5 text-right tabular-nums">
+                    {pct(s.automated, s.cases)}%
+                  </TD>
+                </TR>
+              ))}
+            </tbody>
+          </Table>
+        }
+      />
+      <Card
+        title="Test cases and coverage"
+        subtitle="Live test cases by priority and type."
+      >
+        <div className="space-y-4">
+          <div>
+            <h3 className="mb-2 text-xs font-medium text-muted">Priority</h3>
+            <BarList
+              rows={repo.by_priority.map((p) => ({
+                key: p.label,
+                label: PRIORITY_LABELS[p.label] ?? p.label,
+                value: p.count,
+              }))}
+            />
+          </div>
+          <div>
+            <h3 className="mb-2 text-xs font-medium text-muted">Type</h3>
+            {repo.by_type.length ? (
+              <BarList
+                rows={repo.by_type.slice(0, 6).map((p) => ({
+                  key: p.label,
+                  label: p.label,
+                  value: p.count,
+                }))}
+              />
+            ) : (
+              <p className="text-sm text-muted">No test cases yet.</p>
+            )}
+          </div>
+        </div>
+        {repo.requirements !== null && (
+          <p className="mt-4 border-t border-border pt-3 text-sm">
+            {repo.uncovered_requirements ? (
+              <Link
+                to={`/projects/${projectId}/requirements?uncovered=1`}
+                className="font-medium text-brand hover:underline"
+              >
+                {repo.uncovered_requirements} of {repo.requirements}{" "}
+                requirements have no test cases
+              </Link>
+            ) : repo.requirements ? (
+              <span className="text-muted">
+                All {repo.requirements} requirements have test cases.
+              </span>
+            ) : (
+              <span className="text-muted">No requirements yet.</span>
+            )}
+          </p>
+        )}
+      </Card>
+    </div>
+  );
+}
+
 // ---------------------------------------------------------------- execution matrix
 
 function Matrix({
@@ -615,18 +753,21 @@ function Matrix({
 }) {
   const [suiteId, setSuiteId] = useState("");
   const [failingOnly, setFailingOnly] = useState(false);
+  const [flakyOnly, setFlakyOnly] = useState(false);
   const suites = useSuites(projectId);
-  const { data, isPending, isFetching } = useExecutionMatrix(projectId, {
+  const params = {
     suite_id: suiteId || undefined,
     failing_only: failingOnly,
-  });
+    flaky_only: flakyOnly,
+  };
+  const { data, isPending, isFetching } = useExecutionMatrix(projectId, params);
 
   return (
     <Card
       title="Execution matrix"
-      subtitle="Each case's current status in the last 10 runs, oldest on the left. Cases with a failure come first."
+      subtitle="Each case's current status in the last 10 runs, oldest on the left. Cases with a failure come first. Flaky: both passed and failed in these runs."
       action={
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center justify-end gap-3">
           <Select
             aria-label="Suite"
             className="h-8 w-44 text-xs"
@@ -647,6 +788,18 @@ function Matrix({
             />
             Only cases with a failure
           </label>
+          <label className="flex items-center gap-1.5 text-xs whitespace-nowrap">
+            <Checkbox
+              checked={flakyOnly}
+              onChange={(e) => setFlakyOnly(e.target.checked)}
+            />
+            Only flaky cases
+            {data ? ` (${data.flaky_cases})` : ""}
+          </label>
+          <CsvLink
+            href={cardCsv(projectId, "matrix", matrixParams(params).toString())}
+            label="Execution matrix"
+          />
         </div>
       }
     >
@@ -656,9 +809,11 @@ function Matrix({
         <p className="py-6 text-center text-sm text-muted">No runs yet.</p>
       ) : !data.rows.length ? (
         <p className="py-6 text-center text-sm text-muted">
-          {failingOnly
-            ? "No case has failed in these runs."
-            : "No cases in these runs."}
+          {flakyOnly
+            ? "No flaky cases in these runs."
+            : failingOnly
+              ? "No case has failed in these runs."
+              : "No cases in these runs."}
         </p>
       ) : (
         <div
@@ -702,6 +857,7 @@ function Matrix({
                         {row.key}
                       </span>
                       <span className="truncate">{row.title}</span>
+                      {row.flaky && <Badge>Flaky</Badge>}
                     </Link>
                   </td>
                   {row.cells.map((sid, i) => {

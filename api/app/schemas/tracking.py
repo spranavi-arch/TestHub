@@ -8,7 +8,7 @@ from pydantic import AfterValidator, BaseModel, Field, StringConstraints, model_
 
 from app.schemas.common import _strip_nonempty
 from app.schemas.repository import ExternalId, Priority
-from app.schemas.runs import RunOut, StatusCount
+from app.schemas.runs import Minutes, RunOut, StatusCount
 
 Name200 = Annotated[str, StringConstraints(max_length=200), AfterValidator(_strip_nonempty)]
 Title = Annotated[str, StringConstraints(max_length=500), AfterValidator(_strip_nonempty)]
@@ -73,6 +73,8 @@ class IssueCreate(BaseModel):
     priority: Priority = "medium"
     assignee_id: uuid.UUID | None = None
     due_date: date | None = None
+    estimate_minutes: Minutes | None = None
+    time_spent_minutes: Minutes | None = None
 
 
 class IssueUpdate(BaseModel):
@@ -81,6 +83,13 @@ class IssueUpdate(BaseModel):
     priority: Priority | None = None
     assignee_id: uuid.UUID | None = None
     due_date: date | None = None
+    estimate_minutes: Minutes | None = None
+    time_spent_minutes: Minutes | None = None
+
+
+class IssueBulk(BaseModel):
+    ids: list[uuid.UUID] = Field(min_length=1, max_length=500)
+    action: Literal["delete"]
 
 
 class IssueTransition(BaseModel):
@@ -101,6 +110,8 @@ class IssueOut(BaseModel):
     reporter_id: uuid.UUID | None
     reporter_name: str | None
     due_date: date | None
+    estimate_minutes: int | None = None
+    time_spent_minutes: int | None = None
     created_at: datetime
     updated_at: datetime
     result_count: int

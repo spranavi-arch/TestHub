@@ -17,12 +17,14 @@ Keys: projects have short keys (MM). Test cases are MM-12, test runs MM-R3, issu
 requirements MM-Q4, test plans MM-P2. Projects, runs and people can also be named ("Matter Manager",
 "Sprint 4", "Tess" or an email). If a name matches more than one thing the tool lists the options:
 ask the user which one rather than guessing. When the user describes something without a key or
-exact name ("the refund tests", "that login bug"), start with the search tool.
+exact name ("the refund tests", "that login bug"), start with the search tool. For questions across
+projects ("how are all my projects doing?", "who has the most work left?") use compare_projects.
 
 Result statuses are named (Passed, Failed, Blocked, Retest, Untested by default; an organisation can
 rename them): call list_statuses if unsure. "The last run" of a project is its most recently created run.
 Write tools change real data and are recorded in TestHub's audit log under the token owner's name.
-Delete tools move things to the recycle bin, where an admin can restore them; confirm with the user first."""
+Use get to see any item by its key. The delete tool moves items (several at once) to the recycle bin,
+where an admin can restore them; confirm with the user first."""
 
 mcp = MCPServer(name="TestHub", instructions=INSTRUCTIONS, version="0.1.0")
 

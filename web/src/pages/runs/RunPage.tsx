@@ -43,6 +43,7 @@ import { formatDay } from "../../lib/format";
 import { can } from "../../lib/perms";
 import { RunCasePanel } from "./RunCasePanel";
 import { RunDashboardView, RunDetailsView } from "./RunDashboard";
+import { RunReportButton } from "./RunReportButton";
 import { RunWizard, type WizardMode } from "./RunWizard";
 import { StatusBar, StatusCounts, StatusPill } from "./Status";
 
@@ -224,6 +225,7 @@ export function RunPage() {
                   : ""}
               </p>
             </div>
+            <RunReportButton runId={run.id} />
             {canEdit && (
               <Button
                 variant="secondary"

@@ -3,8 +3,9 @@ import clsx from "clsx";
 import { useState, type FormEvent } from "react";
 
 import { api, errorText } from "../../api/client";
-import { keys, useMembers } from "../../api/hooks";
+import { keys, useProjectPeople } from "../../api/hooks";
 import type { IssueDetail, IssueStatus, Priority } from "../../api/types";
+import { PendingFiles, uploadFiles, type Limit } from "../../components/Files";
 import { RichTextEditor } from "../../components/RichText";
 import { Button } from "../../components/ui/Button";
 import { Field, FormError } from "../../components/ui/Field";
@@ -45,7 +46,7 @@ export function IssueStatusBadge({ status }: { status: IssueStatus }) {
   );
 }
 
-/** People an issue can be assigned to: active project members. */
+/** People an issue can be assigned to: active project members and admins. */
 export function AssigneeSelect({
   projectId,
   id,
@@ -57,7 +58,7 @@ export function AssigneeSelect({
   value: string;
   onChange: (v: string) => void;
 }) {
-  const { data: members = [] } = useMembers(projectId);
+  const { data: members = [] } = useProjectPeople(projectId);
   return (
     <Select id={id} value={value} onChange={(e) => onChange(e.target.value)}>
       <option value="">Nobody</option>
@@ -72,13 +73,21 @@ export function AssigneeSelect({
   );
 }
 
+export const ISSUE_FILES: Limit = { max: 5, noun: "An issue" };
+
 export interface IssueDraft {
   title: string;
   description: string;
   priority: Priority;
   assignee_id: string;
   due_date: string;
+  estimate: string; // minutes, "" = not set
+  time_spent: string;
 }
+
+const minutesOrNull = (v: string) => (v.trim() === "" ? null : Number(v));
+const minutesText = (v: number | null | undefined) =>
+  v === null || v === undefined ? "" : String(v);
 
 /**
  * Create an issue (optionally linked to a result), or edit one.
@@ -107,32 +116,51 @@ export function IssueFormModal({
     priority: issue?.priority ?? initial?.priority ?? "medium",
     assignee_id: issue?.assignee_id ?? initial?.assignee_id ?? "",
     due_date: issue?.due_date ?? initial?.due_date ?? "",
+    estimate: issue
+      ? minutesText(issue.estimate_minutes)
+      : (initial?.estimate ?? ""),
+    time_spent: issue
+      ? minutesText(issue.time_spent_minutes)
+      : (initial?.time_spent ?? ""),
   });
+  const [files, setFiles] = useState<File[]>([]);
   const set = (patch: Partial<IssueDraft>) =>
     setDraft((d) => ({ ...d, ...patch }));
   const queryClient = useQueryClient();
   const toast = useToast();
   const save = useMutation({
-    mutationFn: () => {
+    mutationFn: async () => {
+      const { estimate, time_spent, ...rest } = draft;
       const body = {
-        ...draft,
+        ...rest,
         assignee_id: draft.assignee_id || null,
         due_date: draft.due_date || null,
+        estimate_minutes: minutesOrNull(estimate),
+        time_spent_minutes: minutesOrNull(time_spent),
       };
       if (issue)
         return api<IssueDetail>(`/issues/${issue.id}`, {
           method: "PATCH",
           body,
         });
-      if (resultId)
-        return api<IssueDetail>(`/results/${resultId}/issues`, {
-          method: "POST",
-          body: { issue: body },
-        });
-      return api<IssueDetail>(`/projects/${projectId}/issues`, {
-        method: "POST",
-        body,
-      });
+      const created = await (resultId
+        ? api<IssueDetail>(`/results/${resultId}/issues`, {
+            method: "POST",
+            body: { issue: body },
+          })
+        : api<IssueDetail>(`/projects/${projectId}/issues`, {
+            method: "POST",
+            body,
+          }));
+      if (files.length) {
+        const failed = await uploadFiles("issue", created.id, files);
+        if (failed.length)
+          toast(
+            `${created.key} created, but these files didn't upload: ${failed.join(", ")}`,
+            "error",
+          );
+      }
+      return created;
     },
     onSuccess: (saved) => {
       queryClient.invalidateQueries({ queryKey: keys.issues(projectId) });
@@ -219,7 +247,36 @@ export function IssueFormModal({
               onChange={(e) => set({ due_date: e.target.value })}
             />
           </Field>
+          <Field label="Estimate (minutes)" htmlFor="issue-estimate">
+            <Input
+              id="issue-estimate"
+              type="number"
+              min={0}
+              max={100000}
+              value={draft.estimate}
+              onChange={(e) => set({ estimate: e.target.value })}
+            />
+          </Field>
+          <Field label="Time spent (minutes)" htmlFor="issue-time-spent">
+            <Input
+              id="issue-time-spent"
+              type="number"
+              min={0}
+              max={100000}
+              value={draft.time_spent}
+              onChange={(e) => set({ time_spent: e.target.value })}
+            />
+          </Field>
         </div>
+        {!issue && (
+          <Field label="Files">
+            <PendingFiles
+              files={files}
+              onChange={setFiles}
+              limit={ISSUE_FILES}
+            />
+          </Field>
+        )}
       </form>
     </Modal>
   );

@@ -49,6 +49,15 @@ class MembersPut(BaseModel):
     members: list[MemberIn] = Field(max_length=1000)
 
 
+class ProjectPerson(BaseModel):
+    """Someone who can appear in a project's lists: a member, or an administrator (who can see every project)."""
+
+    user_id: uuid.UUID
+    name: str
+    initials: str
+    is_active: bool
+
+
 class MemberOut(BaseModel):
     user_id: uuid.UUID
     name: str

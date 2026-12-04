@@ -6,16 +6,21 @@
 import asyncio
 import logging
 import signal
+import time
 
 from app.core.jobs import fail_stale_jobs, run_pending_jobs
+from app.core.run_report import expire_reports
 
 log = logging.getLogger("testhub.worker")
 POLL_SECONDS = 1.0
+CLEANUP_SECONDS = 3600  # report PDFs older than 7 days are deleted at start-up, then hourly
 
 
 async def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     logging.getLogger("azure").setLevel(logging.WARNING)  # the SDK logs every HTTP call at INFO
+    for noisy in ("weasyprint", "fontTools"):  # every PDF layout step at INFO
+        logging.getLogger(noisy).setLevel(logging.WARNING)
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGINT, signal.SIGTERM):
@@ -39,7 +44,15 @@ async def main() -> None:
     if stale:
         log.warning("Marked %s stale job(s) as failed", stale)
     log.info("Worker started")
+    last_cleanup = 0.0
     while not stop.is_set():
+        if time.monotonic() - last_cleanup >= CLEANUP_SECONDS or not last_cleanup:
+            last_cleanup = time.monotonic()
+            try:
+                if expired := await expire_reports():
+                    log.info("Deleted %s expired report PDF(s)", expired)
+            except Exception:  # noqa: BLE001
+                log.exception("Could not delete expired report PDFs")
         try:
             ran = await run_pending_jobs()
         except Exception:  # noqa: BLE001 - e.g. the database restarting: wait and try again

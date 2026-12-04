@@ -23,6 +23,17 @@ def _parse_key(ref: str, kind: str = "") -> tuple[str, int] | None:
     return m.group(1).upper(), int(m.group(3))
 
 
+KINDS = {"": "case", "R": "run", "P": "plan", "I": "issue", "Q": "requirement"}
+
+
+def item_kind(key: str) -> str:
+    """'MM-12' -> case, 'MM-R3' -> run, 'MM-P2' -> plan, 'MM-I3' -> issue, 'MM-Q4' -> requirement."""
+    m = KEY_RE.match(key or "")
+    if not m:
+        raise ToolError(f'"{key}" isn\'t a key. Keys look like MM-12, MM-R3, MM-P2, MM-I3 or MM-Q4.')
+    return KINDS[m.group(2).upper()]
+
+
 def pick(items: list[dict], ref: str, noun: str, fields: Iterable[str], label: Callable[[dict], str]) -> dict:
     """Exact match on any field first, then a unique partial match on the first field."""
     fields = list(fields)
@@ -144,7 +155,7 @@ async def person(api: Api, ref: str) -> dict:
 
 
 async def status_id(api: Api, ref: str) -> str:
-    statuses = list((await api.statuses()).values())
+    statuses = [s for s in (await api.statuses()).values() if s.get("is_active", True)]
     return pick(statuses, ref, "status", ("name", "system_key"), lambda s: s["name"])["id"]
 
 

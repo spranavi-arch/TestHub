@@ -31,6 +31,7 @@ from app.core.runs import (
     untested_status_id,
 )
 from app.core.tenancy import get_current_user, get_db
+from app.core.text_search import key_number, like
 from app.core.tracking import create_issue, issue_key, plan_for_new_run, plan_key
 from app.models import (
     Attachment,
@@ -511,10 +512,10 @@ async def list_run_cases(
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "assignee_id must be a user id or 'none'") from None
     if q and q.strip():
         term = q.strip()
-        number = term.rsplit("-", 1)[-1]
-        conditions = [TestCaseVersion.title.ilike(f"%{term}%")]
-        if number.isdigit():
-            conditions.append(TestCase.number == int(number))
+        number = key_number(term, access.project.key)
+        conditions = [TestCaseVersion.title.ilike(like(term))]
+        if number is not None:
+            conditions.append(TestCase.number == number)
         query = query.where(or_(*conditions))
     total = await db.scalar(select(func.count()).select_from(query.subquery())) or 0
     rows = (await db.execute(query.order_by(RunCase.position).offset(offset).limit(limit))).all()

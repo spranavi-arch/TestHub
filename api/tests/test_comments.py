@@ -197,3 +197,28 @@ async def test_comment_permissions_per_owner_type(client, proj, make_client):  #
         r = await tester.get(f"{API}/comments", params={"owner_type": owner_type, "owner_id": owner_id})
         assert r.status_code == (403 if owner_type == "requirement" else 200)
     await comment(client, "requirement", req["id"], "<p>admin can</p>")
+
+
+async def test_notification_summary_tracks_the_list(client, proj, make_client):  # noqa: F811
+    """The bell polls this summary and only fetches the list when it changes."""
+    pid, case = proj["pid"], proj["cases"][0]
+    roles = await role_ids(client)
+    tester = make_client()
+    tia = await add_user(client, tester, "Tia Tester", [(pid, roles["Tester"])])
+
+    async def summary():
+        r = await tester.get(f"{API}/me/notifications/summary")
+        assert r.status_code == 200, r.text
+        return r.json()
+
+    assert await summary() == {"unread": 0, "latest_at": None}
+    await comment(client, "case", case["id"], f"<p>{mention(tia)} one</p>")
+    first = await summary()
+    got = await inbox(tester)
+    assert first["unread"] == 1 and first["latest_at"] == got["items"][0]["created_at"]
+    await comment(client, "case", case["id"], f"<p>{mention(tia)} two</p>")
+    second = await summary()
+    assert second["unread"] == 2 and second["latest_at"] > first["latest_at"]
+    await tester.post(f"{API}/me/notifications/read", json={"all": True})
+    assert (await summary())["unread"] == 0
+    assert (await client.get(f"{API}/me/notifications/summary")).json()["unread"] == 0  # only your own

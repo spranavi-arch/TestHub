@@ -24,6 +24,22 @@ class StatusOut(ORMModel):
     color: str
     is_final: bool
     position: int
+    is_active: bool = True
+
+
+class StatusCreate(BaseModel):
+    """A custom status (4E). Final = counts as complete. It never counts as passed or failed."""
+
+    name: StatusName
+    color: HexColor
+    is_final: bool = False
+
+
+class StatusPatch(BaseModel):
+    """Custom statuses only: whether it counts as complete, and whether it can be picked."""
+
+    is_final: bool | None = None
+    is_active: bool | None = None
 
 
 class StatusEdit(BaseModel):

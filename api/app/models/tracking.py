@@ -49,6 +49,8 @@ class Issue(Base):
     assignee_id: Mapped[uuid.UUID | None] = _fk("users.id")
     reporter_id: Mapped[uuid.UUID | None] = _fk("users.id")
     due_date: Mapped[date | None] = mapped_column(Date)
+    estimate_minutes: Mapped[int | None] = mapped_column(Integer)
+    time_spent_minutes: Mapped[int | None] = mapped_column(Integer)
     created_at: Mapped[datetime] = created_at_col()
     updated_at: Mapped[datetime] = _updated_at()
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

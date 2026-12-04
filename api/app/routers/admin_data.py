@@ -17,7 +17,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from fastapi.responses import StreamingResponse
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.activity import log_activity
@@ -282,6 +282,8 @@ async def purge(kind: BinKind, item_id: uuid.UUID, user: User = Depends(require_
         await _drop_comments(db, "run", [row.id])
     elif kind in ("issue", "requirement"):
         await _drop_comments(db, kind, [row.id])
+        if kind == "issue":
+            blobs += await _drop_attachments(db, "issue", [row.id])
     await db.delete(row)
     await db.flush()
     if blobs:
@@ -315,8 +317,9 @@ def _audit_query(actor_id, action, project_id, since, until):
     )
     if actor_id:
         query = query.where(ActivityLog.actor_id == actor_id)
-    if action:
-        query = query.where(ActivityLog.action.like(f"{action.replace('%', '')}%"))
+    if action:  # one or more comma-separated prefixes, e.g. "case.,cases." for single and bulk case actions
+        prefixes = [p.strip().replace("%", "").replace("_", r"\_") for p in action.split(",") if p.strip()]
+        query = query.where(or_(*(ActivityLog.action.like(f"{p}%") for p in prefixes)))
     if project_id:
         query = query.where(ActivityLog.project_id == project_id)
     if since:

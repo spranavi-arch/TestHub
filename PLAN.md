@@ -307,7 +307,7 @@ The plan has **six phases** (re-planned 2026-12-04, see below). Each phase ends 
 | 1. Core MVP | 3–8 | B: internal pilot regression cycle |
 | 2. Depth | 9–14 | C: a second internal team runs a full cycle with Phase 2 features |
 | 3. API tokens and MCP | 1–2 | D: Claude Code reads and changes TestHub within the user's permissions |
-| 4. Claude parity, reports and product gaps | 4–5 | E: reports, PDF and search in use by the QA team |
+| 4. Claude parity, reports and product gaps | 4–5 | E: overview, CSV export, PDF and search in use by the QA team |
 | 5. Go live | 2–3 | F: hosted on Azure, backed up, load-tested, connector in claude.ai |
 
 ### Status (as of 2026-12-04)
@@ -318,7 +318,7 @@ The plan has **six phases** (re-planned 2026-12-04, see below). Each phase ends 
 | 1. Core MVP | **In progress** (started 2026-12-03), in three slices: 1A repository and CSV import (**done**, commit 4126f67), 1B runs and execution (**done**, commit bb707f1; adds the Trend column, result files, Admin › Statuses and Settings), 1C run dashboard, My Work, onboarding questions and checklist, master–detail Roles, editing pending invites (**done**, commit 4ac613a; Gate B rehearsal passes in the browser). Gate B with the QA team runs alongside Phase 2. |
 | 2. Depth | **Done** (2026-12-03 to 2026-12-04), in four slices: 2A fields and data (worker, custom fields, field sets, case types, CSV export, full import wizard; **done**, commit 13e1f13), 2B plans, issues and requirements (plans with their own Test Plans sidebar item, slim issues with auto-create setting, requirements, case References; **done**), 2C collaboration and housekeeping (comments with @mentions, notifications in-app and by email with per-kind email settings, version compare, recycle bin restore and purge, audit log with CSV export, activity filters; **done**), 2D dashboards (project Dashboard with tiles, charts with table views and an execution matrix; richer run dashboard, Details tab and section filter; **done**). |
 | 3. API tokens and MCP | **Built, awaiting review** (2026-12-04), in two slices: 3A API tokens (Profile › API tokens, read-only or read-and-write, 30/90/365-day expiry, revoke, last used, 600 requests a minute, API docs at /api/docs with Authorize; **built**), 3B MCP server at /api/mcp (official Python MCP SDK 2.3, stateless streamable HTTP, 14 read and 7 write tools that call the REST API as the token's owner, no delete tools; **built**). Gate D passed in real Claude Code on 2026-12-04: it named the right two failures in the last run, created a Billing run assigned to Tess, and a Tester's token was refused the run. |
-| 4. Claude parity, reports and product gaps | **In progress** (started 2026-12-04), in five slices: 4A Claude parity (**done 2026-12-04**, with the Automated and User story case fields), 4B global search and Connect Claude (**done 2026-12-04**), 4C reports, 4D PDF run report, 4E issues and custom statuses. |
+| 4. Claude parity, reports and product gaps | **In progress** (started 2026-12-04), in five slices: 4A Claude parity (**done 2026-12-04**, with the Automated and User story case fields), 4B global search and Connect Claude (**done 2026-12-04**), 4C overview, automation and CSV export (**done 2026-12-04**), 4D PDF run report and fewer Claude tools (**done 2026-12-04**), 4E issues and custom statuses (**done 2026-12-04**). |
 | 5. Go live | Not started. |
 
 **How Phase 0 differs from the steps below:**
@@ -389,17 +389,54 @@ The plan has **six phases** (re-planned 2026-12-04, see below). Each phase ends 
    - **Ctrl K search** across every project you can see. Each kind of item is searched only where your role can see it, and exact keys come first. Claude has it too, as the MCP `search` tool.
    - **Profile › API tokens › Connect Claude** makes a token and shows the exact `claude mcp add` command.
    - **Team `.mcp.json`:** the same page gives a file to commit, using `${TESTHUB_TOKEN}` from each person's environment. The expansion was checked with Claude Code 2.1.
-3. **4C Reports:** builder (bar, line, table) with fixed dimensions and metrics, saved reports with filters, failure-rate (flaky) report, traceability matrix, cross-project reports, gated by the Reports permission (Leads and admins by default). MCP gains report tools.
-4. **4D PDF run status report**, rendered by the worker with WeasyPrint (no browser needed).
-5. **4E Issues and statuses:** issue attachments, estimate and time spent, bulk delete; custom result statuses by activating spare slots.
+3. **4C Overview, automation and CSV export** (done 2026-12-04; cut down on 2026-12-04 because the dashboards already cover most report needs):
+   - an **Overview** page comparing every project the person can see a dashboard for (cases, % automated, active and overdue runs, results, % passed, failed, open issues), plus each person's results and remaining work across them;
+   - an **Automation by suite** card and a **Test cases and coverage** card (priority, type, requirements without test cases) on the project dashboard;
+   - **CSV download** on every project and run dashboard card and on the Overview tables;
+   - a **Flaky** badge and filter in the execution matrix (passed and failed within the shown runs), and an **Only without test cases** filter on Requirements;
+   - MCP: `compare_projects` and `flaky_tests` (71 tools at the time; merged to 59 in 4D); `project_summary` adds automation and coverage; `list_requirements` gains `uncovered_only`.
+4. **4D PDF run status report and fewer Claude tools.** **Done 2026-12-04:**
+   - A **PDF** button on every run, for everyone who can view the run. The worker builds the PDF with WeasyPrint (no browser) and it downloads when ready.
+   - **The report** is an A4 PDF with page numbers. It contains:
+     - the summary tiles (cases, % complete, % passed, remaining, deadline, locked);
+     - the status bar and counts;
+     - details;
+     - a burndown chart (left out for runs under 2 days old);
+     - breakdown by section and failure rate by suite;
+     - workload;
+     - failed and blocked cases, each with its latest comment, author and linked issues;
+     - every case in the run.
+   - **Same rules as the screen:** other people's time needs Dashboard › View, and need-to-know roles get only their own cases.
+   - **File lifetime:** files are kept 7 days, then the worker deletes them and the download says the PDF has expired.
+   - **Claude tools merged from 71 to 59** (25 read, 32 write, 2 delete), because the user found 71 too many:
+     - `get` takes any key;
+     - `delete` moves several items of mixed kinds to the recycle bin in one call;
+     - `lock_run` also unlocks;
+     - `link_issue` also unlinks;
+     - `add_results` handles one case or many.
+   - Checked in real Claude Code: it read a case and an issue, recorded results, locked and unlocked a run, and deleted two issues and a run in one call, then restored them.
+5. **4E Issues and statuses.** **Done 2026-12-04:**
+   - **Issues** get an estimate and time spent (migration 0009, in the issue history and an Estimate / spent column).
+   - **Issue files:** up to 5 per issue, which can also be added while creating it. They are kept when the issue is deleted and removed on purge.
+   - **Issue bulk delete:** checkboxes and a bulk bar. Each issue is logged, so the recycle bin shows who deleted it.
+   - **Custom result statuses:** up to 5 more (10 in total), from Admin › Statuses.
+     - Final custom statuses count as complete. A custom status never counts as passed or failed, and requirements treat it as in progress.
+     - Custom statuses can be deactivated (hidden from pickers; old results keep showing them) and reactivated. The 5 built-in ones keep their meaning.
+   - **Notifications (decided 2026-12-04):** polling stays, and server-sent events are not needed at this size.
+     - The bell now polls a tiny `GET /me/notifications/summary` (unread count, newest time) every 30 s, and only while the tab is visible.
+     - It fetches the list only when that summary changes.
+     - Revisit live updates only if a feature needs them, such as several testers watching one run at once.
+   - **Filter audit (2026-12-04):** fixed literal `%`/`_` in searches, HTML tags matching description searches, other projects' key prefixes matching, admins missing from people filters (new `GET /projects/{id}/people`), bulk actions missing from the audit log's area filter, the case search box not following the URL, and Requirements › Uncovered not surviving a reload.
+     - Known gaps, not fixed yet: many filters are not kept in the URL (case priority/type/automated/custom fields, issue filters and sort, run search, dashboard ranges, matrix toggles, Overview sort); activity and audit date filters use the browser's time zone; the issue list stops at 500 and the case list at 200 with no paging; the matrix has no control for how many runs it shows.
 
 **Future scope** (decided 2026-12-04, not planned now):
 - a calendar of run deadlines with an iCal feed;
 - integrations with Azure DevOps, Playwright/JUnit/CLI result import, Teams/Slack and webhooks;
 - dismissible help boxes on every page;
-- a collapsible sidebar and phone layout, including the cramped case table when the detail pane is open.
+- a collapsible sidebar and phone layout, including the cramped case table when the detail pane is open;
+- a report builder with saved reports (bar, line, table; fixed dimensions and metrics), only if the QA team asks for it at Gate E.
 
-**Gate E:** the QA team uses reports, the PDF and search in a real cycle.
+**Gate E:** the QA team uses the overview, CSV exports, the PDF and search in a real cycle.
 
 ### Phase 5: Go live (about 2–3 weeks; needs an Azure account and the owner's OK)
 1. Azure infrastructure files (Bicep) and CI/CD from GitHub.

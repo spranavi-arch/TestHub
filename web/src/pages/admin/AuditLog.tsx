@@ -29,6 +29,8 @@ const AREAS = [
   { value: "invite", label: "Invitations" },
   { value: "user", label: "Users" },
   { value: "role", label: "Roles" },
+  { value: "statuses", label: "Result statuses" },
+  { value: "settings", label: "Settings" },
 ];
 
 /** A local calendar day to the start of that day (or the next day) in UTC. */
@@ -49,7 +51,8 @@ export function AdminAuditLog() {
 
   const filter = new URLSearchParams();
   if (actor) filter.set("actor_id", actor);
-  if (area) filter.set("action", `${area}.`);
+  // Bulk actions are logged in the plural ("cases.deleted"), single ones in the singular ("case.deleted").
+  if (area) filter.set("action", `${area}.,${area}s.`);
   if (projectId) filter.set("project_id", projectId);
   if (from) filter.set("since", dayStart(from));
   if (to) filter.set("until", dayStart(to, true));

@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field
 
 class AttachmentCreate(BaseModel):
     # More owner types (issue) arrive with their modules.
-    owner_type: Literal["project", "case_image", "case", "result"]
+    owner_type: Literal["project", "case_image", "case", "result", "issue"]
     owner_id: uuid.UUID
     filename: str = Field(min_length=1, max_length=255)
     size: int = Field(gt=0)

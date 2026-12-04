@@ -56,6 +56,13 @@ class NotificationList(BaseModel):
     unread: int
 
 
+class NotificationSummary(BaseModel):
+    """What the bell polls: tiny, and it changes whenever the list would."""
+
+    unread: int
+    latest_at: datetime | None
+
+
 class MarkRead(BaseModel):
     ids: list[uuid.UUID] = Field(default_factory=list, max_length=500)
     all: bool = False

@@ -13,6 +13,7 @@ import {
   ClipboardList,
   FolderKanban,
   LayoutDashboard,
+  LayoutGrid,
   ListChecks,
   LogOut,
   Monitor,
@@ -294,6 +295,14 @@ export function AppShell() {
         <SideLink to="/projects" icon={Briefcase} end>
           All Projects
         </SideLink>
+        {(me.user.is_admin ||
+          me.projects.some((p) =>
+            p.permissions.includes("dashboard.view"),
+          )) && (
+          <SideLink to="/overview" icon={LayoutGrid}>
+            Overview
+          </SideLink>
+        )}
 
         {me.user.is_admin && (
           <>
