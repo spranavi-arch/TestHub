@@ -62,6 +62,22 @@ export function StepsTable({ steps }: { steps: Step[] }) {
   );
 }
 
+/** A link when it's a web address, plain text (e.g. JIRA-123) otherwise. */
+export function UserStory({ value }: { value: string }) {
+  if (/^https?:\/\//i.test(value))
+    return (
+      <a
+        href={value}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="break-all text-brand underline-offset-2 hover:underline"
+      >
+        {value}
+      </a>
+    );
+  return <span className="break-words">{value}</span>;
+}
+
 function Meta({
   label,
   children,
@@ -215,6 +231,18 @@ export function CaseDetailPane({
               fieldSetId={testCase.field_set_id}
               values={testCase.custom_values}
             />
+            <dl className="grid grid-cols-2 gap-3">
+              <Meta label="Automated">
+                {testCase.is_automated ? "Yes" : "No"}
+              </Meta>
+              <Meta label="User story">
+                {testCase.user_story ? (
+                  <UserStory value={testCase.user_story} />
+                ) : (
+                  "—"
+                )}
+              </Meta>
+            </dl>
             {(testCase.external_id || testCase.automation_id) && (
               <dl className="grid grid-cols-2 gap-3">
                 <Meta label="External ID">{testCase.external_id ?? "—"}</Meta>

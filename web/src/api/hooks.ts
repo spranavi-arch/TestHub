@@ -217,6 +217,7 @@ export interface CaseQuery {
   priority?: string[];
   type_id?: string[];
   cf?: string[]; // custom field filters: "<field id>:<value>"
+  automated?: boolean;
   offset?: number;
 }
 

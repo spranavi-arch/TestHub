@@ -39,7 +39,7 @@ import { RichTextEditor } from "../../components/RichText";
 import { Button } from "../../components/ui/Button";
 import { Drawer } from "../../components/ui/Drawer";
 import { Field, FormError } from "../../components/ui/Field";
-import { Input, Select } from "../../components/ui/Input";
+import { Checkbox, Input, Select } from "../../components/ui/Input";
 import { useToast } from "../../components/ui/Toast";
 import { CaseFiles, PendingFiles, uploadCaseFiles } from "./CaseFiles";
 import { PRIORITIES } from "./Priority";
@@ -72,6 +72,8 @@ interface FormState {
   preconditions: string;
   external_id: string;
   automation_id: string;
+  is_automated: boolean;
+  user_story: string;
   /** Comma-separated, as typed. */
   references: string;
   field_set_id: string;
@@ -135,6 +137,8 @@ export function CaseEditor({
       preconditions: existing?.preconditions ?? "",
       external_id: existing?.external_id ?? "",
       automation_id: existing?.automation_id ?? "",
+      is_automated: existing?.is_automated ?? false,
+      user_story: existing?.user_story ?? "",
       references: existing?.references.join(", ") ?? "",
       field_set_id: existing?.field_set_id ?? "",
       custom_values: existing?.custom_values ?? {},
@@ -199,6 +203,8 @@ export function CaseEditor({
         })),
         external_id: form.external_id,
         automation_id: form.automation_id,
+        is_automated: form.is_automated,
+        user_story: form.user_story,
         references: form.references
           .split(",")
           .map((r) => r.trim())
@@ -246,6 +252,7 @@ export function CaseEditor({
           preconditions: "",
           external_id: "",
           automation_id: "",
+          user_story: "",
           references: "",
           custom_values: {},
         };
@@ -484,6 +491,34 @@ export function CaseEditor({
               onChange={(e) => set("estimate", e.target.value)}
             />
           </Field>
+        </div>
+
+        <div className="grid gap-4 sm:grid-cols-3">
+          <Field label="Automated" htmlFor="case-automated">
+            <label className="flex h-9 items-center gap-2 text-sm">
+              <Checkbox
+                id="case-automated"
+                checked={form.is_automated}
+                onChange={(e) => set("is_automated", e.target.checked)}
+              />
+              <span aria-hidden>{form.is_automated ? "Yes" : "No"}</span>
+            </label>
+          </Field>
+          <div className="sm:col-span-2">
+            <Field
+              label="User story"
+              htmlFor="case-user-story"
+              hint="The story this case tests: a ticket ID or a link."
+            >
+              <Input
+                id="case-user-story"
+                maxLength={1000}
+                placeholder="e.g. JIRA-123 or https://…"
+                value={form.user_story}
+                onChange={(e) => set("user_story", e.target.value)}
+              />
+            </Field>
+          </div>
         </div>
 
         <div>

@@ -140,7 +140,8 @@ def _out(case: TestCase, suite_id: uuid.UUID, type_name: str | None, project_key
     return CaseOut(
         id=case.id, key=case_key(project_key, case.number), number=case.number, title=case.title,
         suite_id=suite_id, section_id=case.section_id, type_id=case.type_id, type_name=type_name,
-        priority=case.priority, estimate_minutes=case.estimate_minutes, position=case.position,
+        priority=case.priority, estimate_minutes=case.estimate_minutes, is_automated=case.is_automated,
+        user_story=case.user_story, position=case.position,
         version_no=case.version_no, updated_at=case.updated_at,
     )
 
@@ -199,10 +200,11 @@ async def list_cases(
     priority: list[str] = Query(default=[]),
     q: str | None = Query(default=None, max_length=200),
     cf: list[str] = Query(default=[], description="Custom field filters: <field id>:<value>"),
+    automated: bool | None = Query(default=None, description="Only automated (true) or manual (false) cases"),
     offset: int = Query(0, ge=0),
     limit: int = Query(100, ge=1, le=500),
 ) -> CasePage:
-    query = await case_list_query(db, access.project.id, suite_id, section_id, type_id, priority, q, cf)
+    query = await case_list_query(db, access.project.id, suite_id, section_id, type_id, priority, q, cf, automated)
     total = await db.scalar(select(func.count()).select_from(query.subquery())) or 0
     rows = (
         await db.execute(
@@ -218,9 +220,11 @@ async def list_cases(
     return CasePage(items=items, total=total)
 
 
-async def case_list_query(db, project_id, suite_id, section_id, type_id, priority, q, cf):
+async def case_list_query(db, project_id, suite_id, section_id, type_id, priority, q, cf, automated=None):
     """The case list's filters; shared with the CSV export."""
     query = _list_query().where(TestCase.project_id == project_id)
+    if automated is not None:
+        query = query.where(TestCase.is_automated.is_(automated))
     if suite_id:
         query = query.where(Section.suite_id == suite_id)
     if section_id:
@@ -236,6 +240,7 @@ async def case_list_query(db, project_id, suite_id, section_id, type_id, priorit
             TestCase.title.ilike(f"%{term}%"),
             func.lower(TestCase.external_id) == term.lower(),
             func.lower(TestCase.automation_id) == term.lower(),
+            func.lower(TestCase.user_story) == term.lower(),
         ]
         if key_number.isdigit():
             conditions.append(TestCase.number == int(key_number))
@@ -288,7 +293,7 @@ async def create_case(
     await check_type(db, body.type_id)
     ids = {f: getattr(body, f) for f in ID_FIELDS}
     await check_ids(db, access.project.id, ids)
-    content = body.model_dump(exclude={"section_id", "references", *ID_FIELDS})
+    content = body.model_dump(exclude={"section_id", "references", "is_automated", "user_story", *ID_FIELDS})
     content["custom_values"] = await case_values(db, access.project.id, body.field_set_id, body.custom_values)
     if content["estimate_minutes"] is None:
         content["estimate_minutes"] = await default_estimate(db, user.org_id)
@@ -298,6 +303,7 @@ async def create_case(
         position=await next_case_position(db, section.id), content=content,
     )
     case.external_id, case.automation_id = ids["external_id"], ids["automation_id"]
+    case.is_automated, case.user_story = body.is_automated, body.user_story
     case.refs = clean_references(body.references)
     db.add(case)
     await db.flush()
@@ -350,6 +356,15 @@ async def update_case(
     if refs_changed:
         case.refs = clean_references(refs)
         case.updated_by, case.updated_at = user.id, datetime.now(UTC)
+    # Automated and User story describe the case, like its ids: saved without a new version.
+    meta = {f: data.pop(f) for f in ("is_automated", "user_story") if f in data}
+    if meta.get("is_automated", True) is None:
+        meta.pop("is_automated")
+    meta = {f: v for f, v in meta.items() if v != getattr(case, f)}
+    for f, v in meta.items():
+        setattr(case, f, v)
+    if meta:
+        case.updated_by, case.updated_at = user.id, datetime.now(UTC)
     ids = {f: data.pop(f) for f in ID_FIELDS if f in data}
     ids = {f: v for f, v in ids.items() if v != getattr(case, f)}
     if ids:
@@ -393,10 +408,10 @@ async def update_case(
         case.updated_by = user.id
         case.updated_at = datetime.now(UTC)
         add_version(db, case, new_content, user)
-        extra = sorted(ids) + (["field_set"] if set_changed else []) + (["references"] if refs_changed else [])
+        extra = sorted(ids) + sorted(meta) + (["field_set"] if set_changed else []) + (["references"] if refs_changed else [])
         await _log(db, user, access.project.id, "case.updated", case, {"version": case.version_no, "fields": changed + extra})
-    elif ids or set_changed or refs_changed:
-        extra = sorted(ids) + (["field_set"] if set_changed else []) + (["references"] if refs_changed else [])
+    elif ids or meta or set_changed or refs_changed:
+        extra = sorted(ids) + sorted(meta) + (["field_set"] if set_changed else []) + (["references"] if refs_changed else [])
         await _log(db, user, access.project.id, "case.updated", case, {"version": case.version_no, "fields": extra})
     await db.flush()
     await db.refresh(case)
@@ -505,10 +520,16 @@ async def bulk_cases(
         )
     else:
         fields = body.model_dump(include={"priority", "type_id"}, exclude_none=True)
-        if not fields:
+        automated = body.is_automated
+        if not fields and automated is None:
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Nothing to update")
         await check_type(db, fields.get("type_id"))
         for c in cases:
+            if automated is not None and c.is_automated != automated:
+                c.is_automated = automated
+                c.updated_by, c.updated_at = user.id, datetime.now(UTC)
+            if not fields:
+                continue
             current = await latest_version(db, c)
             content = {f: getattr(current, f) for f in VERSIONED_FIELDS}
             if all(content[k] == v for k, v in fields.items()):
@@ -521,7 +542,7 @@ async def bulk_cases(
             add_version(db, c, content, user)
         await log_activity(
             db, org_id=user.org_id, actor_id=user.id, action="cases.updated", entity_type="test_case",
-            entity_id=None, project_id=access.project.id, diff={"count": len(cases), "fields": sorted(fields)},
+            entity_id=None, project_id=access.project.id, diff={"count": len(cases), "fields": sorted(fields) + (["is_automated"] if automated is not None else [])},
         )
     await db.flush()
     return BulkResult(count=len(cases))

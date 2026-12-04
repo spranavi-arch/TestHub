@@ -175,3 +175,90 @@ def section_anywhere(all_suites: list[dict], ref: str) -> dict:
         s | {"label": f"{suite['name']} / {s['name']}"} for suite in all_suites for s in suite.get("sections", [])
     ]
     return pick(flat, ref, "section", ("name", "label"), lambda s: s["label"])
+
+
+# ------------------------------------------------------------------ case types and custom fields
+async def case_type_id(api: Api, ref: str) -> str:
+    types = await api.get("/case-types")
+    return pick(types, ref, "case type", ("name",), lambda t: t["name"])["id"]
+
+
+async def fields(api: Api, project_id: str, entity: str = "case") -> list[dict]:
+    return await api.get("/custom-fields", entity=entity, project_id=project_id)
+
+
+def _choice(field: dict, label: Any) -> str:
+    choices = field.get("options", {}).get("choices", [])
+    return pick(choices, str(label), f"choice of {field['name']}", ("label", "id"), lambda c: c["label"])["id"]
+
+
+async def custom_values(api: Api, project_id: str, given: dict[str, Any], entity: str = "case") -> dict[str, Any]:
+    """{"Browser": "Chrome", "Build": 12} -> {field id: stored value}; choices and people by name."""
+    all_fields = await fields(api, project_id, entity)
+    out: dict[str, Any] = {}
+    for name, value in given.items():
+        f = pick(all_fields, name, "custom field", ("name",), lambda x: f"{x['name']} ({x['type']})")
+        if value in (None, "", []):
+            out[f["id"]] = None
+        elif f["type"] == "dropdown":
+            out[f["id"]] = _choice(f, value)
+        elif f["type"] == "multiselect":
+            out[f["id"]] = [_choice(f, v) for v in (value if isinstance(value, list) else [value])]
+        elif f["type"] == "user":
+            out[f["id"]] = (await person(api, str(value)))["id"]
+        else:
+            out[f["id"]] = value
+    return out
+
+
+async def readable_values(api: Api, project_id: str, values: dict[str, Any], entity: str = "case") -> dict[str, Any]:
+    """The reverse of custom_values, for showing a case or result to Claude."""
+    if not values:
+        return {}
+    by_id = {f["id"]: f for f in await fields(api, project_id, entity)}
+    people = None
+    out: dict[str, Any] = {}
+    for fid, value in values.items():
+        f = by_id.get(fid)
+        if f is None or value in (None, "", []):
+            continue
+        labels = {c["id"]: c["label"] for c in f.get("options", {}).get("choices", [])}
+        if f["type"] == "dropdown":
+            value = labels.get(value, value)
+        elif f["type"] == "multiselect":
+            value = [labels.get(v, v) for v in value]
+        elif f["type"] == "user":
+            if people is None:
+                people = {u["id"]: u["name"] for u in await api.get("/users")}
+            value = people.get(value, value)
+        out[f["name"]] = value
+    return out
+
+
+async def section_ref(api: Api, project_id: str, ref: str) -> tuple[dict, dict]:
+    """'Suite / Section' (or a unique section name) -> (suite, section)."""
+    all_suites = await suites(api, project_id)
+    sec = section_anywhere(all_suites, ref)
+    suite = next(s for s in all_suites if s["id"] == sec["suite_id"])
+    return suite, sec
+
+
+async def plan(api: Api, ref: str, project_ref: str | None = None) -> dict:
+    """A test plan by key (MM-P2), or by name within a project."""
+    parsed = _parse_key(ref, "P")
+    if parsed:
+        proj = await project_for_key(api, parsed[0])
+        for p in await api.get(f"/projects/{proj['id']}/plans"):
+            if p["number"] == parsed[1]:
+                return p
+        raise ToolError(f"No test plan {ref.strip().upper()} in {proj['name']}.")
+    if not project_ref:
+        raise ToolError("Give the plan's key (like MM-P2), or its project as well as its name.")
+    proj = await project(api, project_ref)
+    plans = await api.get(f"/projects/{proj['id']}/plans")
+    return pick(plans, ref, "test plan", ("key", "name"), lambda p: f"{p['key']} {p['name']}")
+
+
+async def role_id(api: Api, ref: str) -> str:
+    roles = await api.get("/roles")
+    return pick(roles, ref, "role", ("name",), lambda r: r["name"])["id"]

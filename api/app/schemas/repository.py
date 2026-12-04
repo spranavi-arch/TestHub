@@ -35,6 +35,8 @@ class LinkedRequirement(BaseModel):
 
 
 ExternalId = Annotated[Annotated[str, StringConstraints(max_length=200)] | None, BeforeValidator(_blank_to_none)]
+# User story: a ticket id (JIRA-123) or a link. Blank means "none".
+UserStory = Annotated[Annotated[str, StringConstraints(max_length=1000)] | None, BeforeValidator(_blank_to_none)]
 
 
 # ------------------------------------------------------------------ suites and sections
@@ -102,6 +104,8 @@ class CaseFields(BaseModel):
     steps: list[Step] = Field(default_factory=list, max_length=200)
     external_id: ExternalId = None
     automation_id: ExternalId = None
+    is_automated: bool = False
+    user_story: UserStory = None
     field_set_id: uuid.UUID | None = None
     custom_values: dict[str, Any] = Field(default_factory=dict)  # field id -> value
     # Requirement keys (MM-Q4), requirement External IDs or ticket ids. Commas split entries.
@@ -125,6 +129,8 @@ class CaseUpdate(BaseModel):
     section_id: uuid.UUID | None = None
     external_id: ExternalId = None
     automation_id: ExternalId = None
+    is_automated: bool | None = None
+    user_story: UserStory = None  # send null or "" to clear
     field_set_id: uuid.UUID | None = None  # send null to clear
     custom_values: dict[str, Any] | None = None  # the full set of values; omit to keep them
     references: list[Reference] | None = Field(default=None, max_length=50)  # omit to keep
@@ -141,6 +147,8 @@ class CaseOut(BaseModel):
     type_name: str | None
     priority: Priority
     estimate_minutes: int | None
+    is_automated: bool = False
+    user_story: str | None = None
     position: int
     version_no: int
     updated_at: datetime
@@ -190,6 +198,7 @@ class CaseBulk(BaseModel):
     section_id: uuid.UUID | None = None  # move
     priority: Priority | None = None  # update
     type_id: uuid.UUID | None = None  # update
+    is_automated: bool | None = None  # update
 
 
 class BulkResult(BaseModel):

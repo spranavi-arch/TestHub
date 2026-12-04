@@ -154,6 +154,9 @@ export interface CaseSummary {
   type_name: string | null;
   priority: Priority;
   estimate_minutes: number | null;
+  is_automated: boolean;
+  /** A ticket id (JIRA-123) or a link. */
+  user_story: string | null;
   position: number;
   version_no: number;
   updated_at: string;
@@ -212,7 +215,9 @@ export type ImportField =
   | "estimate"
   | "external_id"
   | "automation_id"
-  | "references";
+  | "references"
+  | "automated"
+  | "user_story";
 
 export interface ImportPreview {
   headers: string[];

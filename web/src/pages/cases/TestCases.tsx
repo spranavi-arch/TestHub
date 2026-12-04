@@ -18,6 +18,7 @@ import { CSS } from "@dnd-kit/utilities";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import clsx from "clsx";
 import {
+  Bot,
   FileDown,
   FileUp,
   FolderInput,
@@ -70,6 +71,7 @@ export function TestCases() {
   const [search, setSearch] = useState(params.get("q") ?? "");
   const [priority, setPriority] = useState<Priority | "">("");
   const [typeId, setTypeId] = useState("");
+  const [automated, setAutomated] = useState<"" | "yes" | "no">("");
   const [fieldFilter, setFieldFilter] = useState("");
   const { data: everyField = [] } = useCustomFields();
   // Fields people filter by: ones with a fixed set of values, in any field set.
@@ -114,6 +116,7 @@ export function TestCases() {
     priority: priority ? [priority] : undefined,
     type_id: typeId ? [typeId] : undefined,
     cf: fieldFilter ? [fieldFilter] : undefined,
+    automated: automated ? automated === "yes" : undefined,
   };
   const casesQuery = useCases(projectId, query);
   const editingCase = useCase(editor?.kind === "edit" ? editor.caseId : null);
@@ -146,7 +149,13 @@ export function TestCases() {
 
   const project = me.projects.find((p) => p.id === projectId);
   const items = casesQuery.data?.items ?? [];
-  const filtered = !!(query.q || priority || typeId || fieldFilter);
+  const filtered = !!(
+    query.q ||
+    priority ||
+    typeId ||
+    fieldFilter ||
+    automated
+  );
   const reorderable = canEdit && !!scope.sectionId && !filtered;
   const scopeSuite = scope.sectionId
     ? suites.find((s) => s.sections.some((x) => x.id === scope.sectionId))
@@ -249,6 +258,20 @@ export function TestCases() {
                   {t.name}
                 </option>
               ))}
+            </Select>
+          </div>
+          <div className="w-40">
+            <Select
+              aria-label="Filter by automated"
+              className="h-9"
+              value={automated}
+              onChange={(e) =>
+                setAutomated(e.target.value as "" | "yes" | "no")
+              }
+            >
+              <option value="">Any automation</option>
+              <option value="yes">Automated</option>
+              <option value="no">Manual</option>
             </Select>
           </div>
           {filterFields.length > 0 && (
@@ -579,6 +602,15 @@ function CaseTable({
                     </td>
                     <td className="py-2 font-medium whitespace-nowrap text-muted">
                       {c.key}
+                      {c.is_automated && (
+                        <span title="Automated">
+                          <Bot
+                            className="ml-1 inline size-3.5 align-[-2px]"
+                            aria-hidden
+                          />
+                          <span className="sr-only">Automated</span>
+                        </span>
+                      )}
                     </td>
                     <td className="py-2 pr-3">
                       <span className="line-clamp-2">{c.title}</span>
@@ -694,6 +726,22 @@ function BulkBar({
                 {p.label}
               </option>
             ))}
+          </Select>
+          <Select
+            aria-label="Set automated"
+            className="h-8 w-40"
+            value=""
+            onChange={(e) =>
+              e.target.value &&
+              bulk.mutate({
+                action: "update",
+                is_automated: e.target.value === "yes",
+              })
+            }
+          >
+            <option value="">Set automated…</option>
+            <option value="yes">Automated</option>
+            <option value="no">Manual</option>
           </Select>
         </>
       )}

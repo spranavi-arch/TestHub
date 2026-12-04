@@ -17,7 +17,7 @@ JOB_MAX_BYTES = 25 * 1024 * 1024
 JOB_MAX_ROWS = 50_000
 FIELDS = (
     "suite", "section", "title", "preconditions", "steps", "expected", "priority", "type", "estimate",
-    "external_id", "automation_id", "references",
+    "external_id", "automation_id", "references", "automated", "user_story",
 )
 CUSTOM_PREFIX = "cf:"  # mapping key for a custom field: "cf:<field id>"
 DEFAULT_SUITE = "Imported"
@@ -37,6 +37,8 @@ _HEADER_HINTS: dict[str, tuple[str, ...]] = {
     "external_id": ("externalid", "extid", "referenceid"),
     "automation_id": ("automationid", "autoid", "automationkey", "automatedtestid"),
     "references": ("references", "reference", "refs", "requirements", "requirement", "requirementid", "links"),
+    "automated": ("automated", "isautomated", "automationstatus", "automatedyesno"),
+    "user_story": ("userstory", "story", "storyid", "userstoryid", "storylink", "userstorylink"),
 }
 
 _PRIORITY_WORDS = {
@@ -67,6 +69,8 @@ class ParsedCase:
     external_id: str | None = None
     automation_id: str | None = None
     references: list[str] = field(default_factory=list)
+    is_automated: bool = False
+    user_story: str | None = None
     custom: dict[str, str] = field(default_factory=dict)  # field id -> raw cell text
 
 
@@ -267,6 +271,16 @@ def build_cases(
             case.references = [r.strip() for r in re.split(r"[,;\n]", raw) if r.strip()]
             if len(case.references) > 50 or any(len(r) > 100 for r in case.references):
                 errors.append((row_no, "References: at most 50, each up to 100 characters"))
+        if raw := cell(row, "automated"):
+            word = raw.strip().lower()
+            if word in _TRUE or word == "automated":
+                case.is_automated = True
+            elif word not in _FALSE and word not in ("manual", "not automated"):
+                errors.append((row_no, f'Can\'t read Automated "{raw}" (use Yes or No)'))
+        if raw := cell(row, "user_story"):
+            if len(raw) > 1000:
+                errors.append((row_no, "User story is longer than 1000 characters"))
+            case.user_story = raw[:1000]
         for key in mapping:
             if key.startswith(CUSTOM_PREFIX) and (raw := cell(row, key)):
                 case.custom[key[len(CUSTOM_PREFIX):]] = raw

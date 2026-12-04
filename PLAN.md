@@ -165,7 +165,7 @@ Natural-language prompts that call the product's own actions. Tuskr uses OpenAI;
     - **Top bar:** search (Ctrl K), Create, Feedback, Help Center and the user menu.
 - **Notifications:** @mentions in-app and by email.
 - **Activity stream** per project, filterable.
-- **Shareable calendar** of run deadlines and milestones.
+- **Shareable calendar** of run deadlines and milestones. *(TestHub: future scope, decided 2026-12-04.)*
 - **Client portal:** limited external access to results and reports.
 - **Time and expense tracking:** timesheets with multi-level approvals.
 - **Multilingual UI** and a mobile-friendly web app.
@@ -307,7 +307,7 @@ The plan has **six phases** (re-planned 2026-12-04, see below). Each phase ends 
 | 1. Core MVP | 3–8 | B: internal pilot regression cycle |
 | 2. Depth | 9–14 | C: a second internal team runs a full cycle with Phase 2 features |
 | 3. API tokens and MCP | 1–2 | D: Claude Code reads and changes TestHub within the user's permissions |
-| 4. Reports and product gaps | 4–5 | E: reports, PDF, search, help boxes in use by the QA team |
+| 4. Claude parity, reports and product gaps | 4–5 | E: reports, PDF, search, help boxes in use by the QA team |
 | 5. Go live | 2–3 | F: hosted on Azure, backed up, load-tested, connector in claude.ai |
 
 ### Status (as of 2026-12-04)
@@ -318,7 +318,8 @@ The plan has **six phases** (re-planned 2026-12-04, see below). Each phase ends 
 | 1. Core MVP | **In progress** (started 2026-12-03), in three slices: 1A repository and CSV import (**done**, commit 4126f67), 1B runs and execution (**done**, commit bb707f1; adds the Trend column, result files, Admin › Statuses and Settings), 1C run dashboard, My Work, onboarding questions and checklist, master–detail Roles, editing pending invites (**done**, commit 4ac613a; Gate B rehearsal passes in the browser). Gate B with the QA team runs alongside Phase 2. |
 | 2. Depth | **Done** (2026-12-03 to 2026-12-04), in four slices: 2A fields and data (worker, custom fields, field sets, case types, CSV export, full import wizard; **done**, commit 13e1f13), 2B plans, issues and requirements (plans with their own Test Plans sidebar item, slim issues with auto-create setting, requirements, case References; **done**), 2C collaboration and housekeeping (comments with @mentions, notifications in-app and by email with per-kind email settings, version compare, recycle bin restore and purge, audit log with CSV export, activity filters; **done**), 2D dashboards (project Dashboard with tiles, charts with table views and an execution matrix; richer run dashboard, Details tab and section filter; **done**). |
 | 3. API tokens and MCP | **Built, awaiting review** (2026-12-04), in two slices: 3A API tokens (Profile › API tokens, read-only or read-and-write, 30/90/365-day expiry, revoke, last used, 600 requests a minute, API docs at /api/docs with Authorize; **built**), 3B MCP server at /api/mcp (official Python MCP SDK 2.3, stateless streamable HTTP, 14 read and 7 write tools that call the REST API as the token's owner, no delete tools; **built**). Gate D passed in real Claude Code on 2026-12-04: it named the right two failures in the last run, created a Billing run assigned to Tess, and a Tester's token was refused the run. |
-| 4–5 | Not started. |
+| 4. Claude parity, reports and product gaps | **In progress** (started 2026-12-04), in five slices: 4A Claude parity (**done 2026-12-04**, with the Automated and User story case fields), 4B help boxes, search and layout, 4C reports, 4D PDF run report, 4E issues and custom statuses. |
+| 5. Go live | Not started. |
 
 **How Phase 0 differs from the steps below:**
 - It runs locally in Docker, because there is no Azure account yet: Postgres, Redis, Azurite (blob storage) and Mailpit (email). Moving to Azure means changing `.env` values only; see README.
@@ -378,15 +379,18 @@ The plan has **six phases** (re-planned 2026-12-04, see below). Each phase ends 
 
 **Gate D:** from Claude Code, ask what failed in a project's last run and create and assign a run; answers match the web app, and a Tester's token is refused writes its role doesn't allow.
 
-### Phase 4: Reports and product gaps (about 4–5 weeks)
-1. Reports: builder (bar, line, table), saved reports with filters, failure-rate (flaky) report, traceability matrix, cross-project reports, the Reports permission. MCP gains report tools.
-2. PDF run status report, rendered by the worker.
-3. Global search (Ctrl K).
-4. Issues: attachments, estimate and time spent, bulk delete.
-5. Custom result statuses by activating spare slots.
-6. Shareable calendar of run deadlines.
-7. Collapsible sidebar and a phone-friendly layout.
-8. **Help boxes (added 2026-12-04):** a short, basic explanation box at the top of every page about the features on that page, which each person can dismiss (remembered per person, with a way to show them again).
+### Phase 4: Claude parity, reports and product gaps (about 4–5 weeks; re-planned 2026-12-04)
+1. **4A Claude can do what the app does** (decided 2026-12-04): MCP tools for every action a person can take in the app, within their permissions: suites and sections, full case fields, run edits, lock, selection and bulk results, plans, issue updates and status changes, requirements, comments, and for admins projects, members and invitations. Deletes go to the recycle bin only (tools marked destructive, so Claude Code asks first), with a restore tool. Left out on purpose: sign-in, passwords and tokens, CSV import and file upload, drag-and-drop reordering, notification settings, and org configuration (custom fields, field sets, case types, roles, statuses, settings). No "Copy suite" feature. **Done 2026-12-04:**
+   - 68 MCP tools: 25 read, 35 write and 8 delete.
+   - A test fails when a new API write action has neither a tool nor a reason for leaving it out.
+   - Checked in real Claude Code: it created a suite and section and copied a case into it, and the web app matched.
+   - Also added the same day, at the user's request: built-in **Automated** (Yes/No) and **User story** (ticket ID or link) fields on test cases. They are not versioned, can be filtered and bulk-edited, are included in CSV import and export, and Claude can read and set them (migration 0008).
+2. **4B Help boxes, global search, sidebar and phone layout:** a short, basic explanation box at the top of every page, which each person can dismiss (remembered per person, with "Show tips again" in Profile); Ctrl K search across every project you can see (also an MCP tool); a collapsible sidebar and a phone-friendly layout.
+3. **4C Reports:** builder (bar, line, table) with fixed dimensions and metrics, saved reports with filters, failure-rate (flaky) report, traceability matrix, cross-project reports, gated by the Reports permission (Leads and admins by default). MCP gains report tools.
+4. **4D PDF run status report**, rendered by the worker with WeasyPrint (no browser needed).
+5. **4E Issues and statuses:** issue attachments, estimate and time spent, bulk delete; custom result statuses by activating spare slots.
+
+**Future scope** (decided 2026-12-04, not planned now): a calendar of run deadlines with an iCal feed; integrations with Azure DevOps, Playwright/JUnit/CLI result import, Teams/Slack and webhooks.
 
 **Gate E:** the QA team uses reports, the PDF and search in a real cycle.
 

@@ -232,6 +232,7 @@ async def export_cases(
     priority: list[str] = Query(default=[]),
     q: str | None = Query(default=None, max_length=200),
     cf: list[str] = Query(default=[]),
+    automated: bool | None = None,
 ) -> Response:
     """The cases matching the list's filters, in the same columns import reads (round trip)."""
     project = access.project
@@ -247,9 +248,9 @@ async def export_cases(
     writer = csv.writer(out)
     writer.writerow(
         ["ID", "Suite", "Section", "Title", "Type", "Priority", "Estimate", "Preconditions", "Steps", "Expected",
-         "External ID", "Automation ID", "References", *[f.name for f in fields]]
+         "External ID", "Automation ID", "References", "Automated", "User story", *[f.name for f in fields]]
     )
-    base = await case_list_query(db, project.id, suite_id, section_id, type_id, priority, q, cf)
+    base = await case_list_query(db, project.id, suite_id, section_id, type_id, priority, q, cf, automated)
     query = (
         base.add_columns(TestSuite.name, Section.name, TestCaseVersion)
         .join(TestCaseVersion, (TestCaseVersion.case_id == TestCase.id) & (TestCaseVersion.version_no == TestCase.version_no))
@@ -270,7 +271,8 @@ async def export_cases(
                 html_to_plain(version.preconditions),
                 _numbered([html_to_plain(s.get("instruction", "")) for s in version.steps]),
                 _numbered([html_to_plain(s.get("expected", "")) for s in version.steps]),
-                case.external_id or "", case.automation_id or "", ", ".join(case.refs or []), *custom,
+                case.external_id or "", case.automation_id or "", ", ".join(case.refs or []),
+                "Yes" if case.is_automated else "No", case.user_story or "", *custom,
             ])
         if len(rows) < EXPORT_BATCH:
             break

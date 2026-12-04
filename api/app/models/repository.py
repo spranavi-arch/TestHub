@@ -82,6 +82,9 @@ class TestCase(Base):
     # References: requirement keys, requirement External IDs or ticket ids (not unique).
     refs: Mapped[list[str]] = mapped_column(ARRAY(String), nullable=False, default=list)
     automation_id: Mapped[str | None] = mapped_column(String)
+    # Also not versioned: whether the case is automated, and the user story it covers (ticket id or link).
+    is_automated: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
+    user_story: Mapped[str | None] = mapped_column(String)
     # Not versioned: which field set's fields the form shows.
     field_set_id: Mapped[uuid.UUID | None] = _fk("field_sets.id")
     # Copy of the current version's custom values, for filtering the case list.

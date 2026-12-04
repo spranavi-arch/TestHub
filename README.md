@@ -175,8 +175,24 @@ Things to ask Claude:
 - "Create a run of the Billing suite called Billing retest and assign it to Tess."
 - "Mark MM-12 as failed in MM-R4 with the comment 'total excludes tax', and report an issue for it."
 - "Which requirements in Matter Manager have failing tests?"
+- "Create a suite called Payments v2 with sections Cards and Refunds, and move MM-6 and MM-7 into Cards."
+- "Put MM-R4 and MM-R5 in a test plan called Release 2, then lock MM-R4."
+- "Mark every untested case in MM-R5 as passed", "Resolve MM-I3 with the comment 'fixed in 2.4'".
+- "Add Tess to Billing Portal as a Tester" or "Invite sam@example.com as a Tester on Matter Manager" (admins).
 
-Claude has 14 tools that only read (projects, cases, runs, failures, issues, requirements, my work, statuses) and 7 that write (create and edit cases, create runs, assign cases, record results, report issues, comment). None of them delete anything. Claude Code asks before it uses a write tool unless you have allowed that tool.
+Claude can do what you can do in the app (Phase 4A), using 68 tools:
+- **25 that only read:** projects, suites, cases and their history, runs and one case's results, failures, plans, issues, requirements, comments, members, activity, notifications, my work, statuses, and for admins the recycle bin and invitations.
+- **35 that change things:**
+  - suites, sections and cases, with every case field: type, estimate, custom fields by name, references, IDs, Automated, User story;
+  - bulk edits and moves;
+  - runs: edit, lock, add or remove cases, record results one at a time or in bulk, edit your own results;
+  - plans, issues and their status, requirements and their linked cases, comments;
+  - for admins: projects, members, invitations, deactivating people, restoring from the recycle bin.
+- **8 that delete.** All of them move things to the recycle bin, where an admin can restore them. Revoking an invitation is the one exception: it can't be undone, but you can invite the person again. These tools are marked destructive, so Claude Code always asks before using them.
+
+Left out on purpose: signing in, passwords and tokens (they need a browser session); CSV import and file uploads; drag-and-drop ordering; your own profile and notification settings; organisation configuration (custom fields, field sets, case types, roles, statuses, settings); and permanent deletes (purging the recycle bin, deleting a result or comment, deleting a project). A test (`test_every_write_route_has_a_tool_or_a_reason`) fails if a new API action has neither a tool nor a reason.
+
+Claude Code asks before it uses a tool that changes something, unless you have allowed that tool.
 
 The claude.ai and Claude Desktop connectors need TestHub on a public HTTPS address with OAuth sign-in. That comes in Phase 5.
 
@@ -189,11 +205,36 @@ The claude.ai and Claude Desktop connectors need TestHub on a public HTTPS addre
 5. Give a name that matches more than one run (for example "Sprint"). Claude lists the matching runs and asks which one you mean.
 6. Without a token: `curl -i -X POST http://localhost:5173/api/mcp` returns 401 with `WWW-Authenticate: Bearer`.
 
+## Phase 4A: manual check (Claude can do what the app does)
+
+1. With a read-and-write admin token, ask Claude: "create a suite called Matter Manager copy with a section Smoke, add a copy of MM-1 there, and mark it automated with user story JIRA-101". In **Test Cases** the new suite and section appear, and the case shows **Automated: Yes** and the user story.
+2. Ask Claude to delete that suite. Claude Code asks first, because the tool is marked destructive. The suite moves to **Admin › Recycle bin**. Ask Claude to restore it and it comes back with its cases.
+3. Ask Claude to make a test plan from two runs, lock one run, and mark every untested case in the other as passed. Check **Test Plans** and the run pages.
+4. Ask Claude to resolve an issue with a comment, and to link cases to a requirement. Check the issue's history and the requirement's Cases tab.
+5. With a Tester's token, ask Claude to invite someone or create a project. It's refused: admin only.
+6. With a read-only token, ask Claude to delete something. It's refused, and the refusal says to use a read-and-write token.
+
+**Automated and User story on test cases** (added 2026-12-04):
+- Every case has **Automated** (Yes/No) and **User story** (a ticket ID or link). Both are in the case form, below Type and Priority.
+- The detail pane shows them. A user story that is a web address opens in a new tab.
+- Changing them doesn't create a new case version, just like External ID.
+- The case list has an **Any automation / Automated / Manual** filter, and a robot icon next to the key of automated cases.
+- **Set automated…** in the bulk bar changes many cases at once.
+- CSV export adds *Automated* and *User story* columns. Import reads them back: Yes/No/True/False/Automated/Manual.
+- Searching for a user story's exact ID finds its cases.
+
 ## Not built yet
 | Item | Comes in |
 |---|---|
-| Reports, PDF run report, global search, help boxes | Phase 4 |
+| Help boxes, global search (Ctrl K), collapsible sidebar and phone layout | Phase 4B |
+| Reports and the PDF run report | Phase 4C and 4D |
+| Issue attachments, time and bulk delete; custom result statuses | Phase 4E |
 | Bicep files in `infra/`, backups, OAuth for claude.ai connectors | Phase 5 / when an Azure account exists |
+
+## Future scope
+These were decided against for now (2026-12-04) and may come back later:
+- A calendar of run deadlines, with an iCal feed for Outlook or Google Calendar.
+- Integrations: Azure DevOps (work items and bugs), importing Playwright, JUnit or CLI test results, Teams and Slack notifications, and webhooks.
 
 ## Moving to Azure later
 

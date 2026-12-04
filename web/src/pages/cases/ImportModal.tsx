@@ -76,6 +76,12 @@ const FIELDS: { field: ImportField; label: string; hint: string }[] = [
     label: "References",
     hint: "Requirement keys or ticket IDs, separated by commas.",
   },
+  { field: "automated", label: "Automated", hint: "Yes or No." },
+  {
+    field: "user_story",
+    label: "User story",
+    hint: "A ticket ID or link, e.g. JIRA-123.",
+  },
 ];
 
 const CUSTOM_HINTS: Partial<Record<FieldType, string>> = {

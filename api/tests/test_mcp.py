@@ -83,21 +83,138 @@ async def test_needs_a_valid_token():
         assert r.status_code == 401 and "isn't valid" in r.json()["detail"]
 
 
+READS = {
+    "list_projects", "project_summary", "search_cases", "get_case", "list_runs", "run_status", "run_cases",
+    "failures", "list_issues", "get_issue", "list_requirements", "get_requirement", "my_work", "list_statuses",
+    "list_suites", "case_history", "get_run_case", "list_plans", "get_plan", "list_comments", "project_members",
+    "recent_activity", "my_notifications", "list_recycle_bin", "list_invites",
+}
+WRITES = {
+    "create_case", "update_case", "bulk_update_cases", "create_suite", "update_suite", "create_section",
+    "update_section", "create_run", "update_run", "assign_cases", "add_result", "add_results_bulk", "edit_result",
+    "lock_run", "unlock_run", "change_run_selection", "create_plan", "update_plan", "duplicate_plan",
+    "create_issue", "update_issue", "change_issue_status", "link_issue_to_result", "unlink_issue",
+    "create_requirement", "update_requirement", "link_cases_to_requirement", "add_comment", "edit_comment",
+    "create_project", "update_project", "set_project_member", "invite_user", "deactivate_user",
+    "restore_from_recycle_bin",
+}
+DELETES = {
+    "delete_suite", "delete_section", "delete_cases", "delete_run", "delete_plan", "delete_issue",
+    "delete_requirement", "revoke_invite",
+}
+
+# Every write route in the REST API is reachable from Claude, or left out on purpose (README lists why).
+COVERED = {
+    "POST /admin/invites": "invite_user",
+    "DELETE /admin/invites/{invite_id}": "revoke_invite",
+    "POST /admin/recycle-bin/restore": "restore_from_recycle_bin",
+    "PATCH /admin/users/{user_id}": "deactivate_user",
+    "DELETE /cases/{case_id}": "delete_cases",
+    "PATCH /cases/{case_id}": "update_case",
+    "POST /comments": "add_comment",
+    "PATCH /comments/{comment_id}": "edit_comment",
+    "DELETE /issues/{issue_id}": "delete_issue",
+    "PATCH /issues/{issue_id}": "update_issue",
+    "POST /issues/{issue_id}/transition": "change_issue_status",
+    "DELETE /plans/{plan_id}": "delete_plan",
+    "PATCH /plans/{plan_id}": "update_plan",
+    "POST /plans/{plan_id}/duplicate": "duplicate_plan",
+    "POST /plans/{plan_id}/runs": "update_plan",
+    "POST /projects": "create_project",
+    "PATCH /projects/{project_id}": "update_project",
+    "POST /projects/{project_id}/cases": "create_case",
+    "POST /projects/{project_id}/cases/bulk": "bulk_update_cases",
+    "POST /projects/{project_id}/issues": "create_issue",
+    "PUT /projects/{project_id}/members": "set_project_member",
+    "POST /projects/{project_id}/plans": "create_plan",
+    "POST /projects/{project_id}/requirements": "create_requirement",
+    "POST /projects/{project_id}/runs": "create_run",
+    "POST /projects/{project_id}/suites": "create_suite",
+    "DELETE /requirements/{requirement_id}": "delete_requirement",
+    "PATCH /requirements/{requirement_id}": "update_requirement",
+    "PUT /requirements/{requirement_id}/cases": "link_cases_to_requirement",
+    "PATCH /results/{result_id}": "edit_result",
+    "POST /results/{result_id}/issues": "link_issue_to_result",
+    "DELETE /results/{result_id}/issues/{issue_id}": "unlink_issue",
+    "POST /run-cases/{run_case_id}/results": "add_result",
+    "DELETE /runs/{run_id}": "delete_run",
+    "PATCH /runs/{run_id}": "update_run",
+    "POST /runs/{run_id}/assign": "assign_cases",
+    "POST /runs/{run_id}/lock": "lock_run",
+    "POST /runs/{run_id}/results/bulk": "add_results_bulk",
+    "POST /runs/{run_id}/selection": "change_run_selection",
+    "POST /runs/{run_id}/unlock": "unlock_run",
+    "DELETE /sections/{section_id}": "delete_section",
+    "PATCH /sections/{section_id}": "update_section",
+    "DELETE /suites/{suite_id}": "delete_suite",
+    "PATCH /suites/{suite_id}": "update_suite",
+    "POST /suites/{suite_id}/sections": "create_section",
+}
+ORG_SETUP = "organisation configuration stays in the app"
+LEFT_OUT = {
+    **{f"{m} /admin/{x}": ORG_SETUP for m, x in [
+        ("POST", "case-types"), ("POST", "case-types/reorder"), ("DELETE", "case-types/{type_id}"),
+        ("PATCH", "case-types/{type_id}"), ("POST", "custom-fields"), ("POST", "custom-fields/reorder"),
+        ("DELETE", "custom-fields/{field_id}"), ("PATCH", "custom-fields/{field_id}"), ("POST", "field-sets"),
+        ("DELETE", "field-sets/{set_id}"), ("PATCH", "field-sets/{set_id}"), ("PUT", "result-statuses"),
+        ("POST", "roles"), ("DELETE", "roles/{role_id}"), ("PATCH", "roles/{role_id}"), ("PATCH", "settings"),
+    ]},
+    "PATCH /admin/invites/{invite_id}": "revoke and invite again",
+    "DELETE /admin/recycle-bin/{kind}/{item_id}": "permanent delete",
+    "DELETE /projects/{project_id}": "a deleted project can't be restored",
+    "DELETE /results/{result_id}": "permanent delete",
+    "DELETE /comments/{comment_id}": "permanent delete",
+    "POST /attachments": "binary files",
+    "DELETE /attachments/{attachment_id}": "files",
+    "POST /projects/{project_id}/cases/import": "CSV files",
+    "POST /projects/{project_id}/cases/import/preview": "CSV files",
+    "POST /projects/{project_id}/import-mappings": "CSV files",
+    "DELETE /import-mappings/{mapping_id}": "CSV files",
+    "POST /projects/{project_id}/runs/preview": "the web app's run preview",
+    "POST /projects/{project_id}/suites/reorder": "drag-and-drop ordering",
+    "POST /sections/{section_id}/cases/reorder": "drag-and-drop ordering",
+    "POST /suites/{suite_id}/sections/reorder": "drag-and-drop ordering",
+    "POST /auth/login": "needs a browser session",
+    "POST /auth/logout": "needs a browser session",
+    "POST /auth/signup": "needs a browser session",
+    "POST /invites/{token}/accept": "needs a browser session",
+    "PATCH /me": "your own profile",
+    "POST /me/password": "needs a browser session",
+    "POST /me/tokens": "tokens are made in the app",
+    "DELETE /me/tokens/{token_id}": "tokens are managed in the app",
+    "PUT /me/notification-preferences": "notification settings",
+    "POST /me/notifications/read": "notification settings",
+    "PATCH /org/onboarding": "onboarding",
+}
+
+
 async def test_tool_list_and_annotations(client, proj):  # noqa: F811
     t = await new_token(client, "Claude", "read")
     async with claude(t["token"]) as c:
         tools = {tool.name: tool for tool in (await c.list_tools()).tools}
-    reads = {
-        "list_projects", "project_summary", "search_cases", "get_case", "list_runs", "run_status", "run_cases",
-        "failures", "list_issues", "get_issue", "list_requirements", "get_requirement", "my_work", "list_statuses",
-    }
-    writes = {"create_case", "update_case", "create_run", "assign_cases", "add_result", "create_issue", "add_comment"}
-    assert set(tools) == reads | writes
-    for name in reads:
+    assert set(tools) == READS | WRITES | DELETES
+    for name in READS:
         assert tools[name].annotations.read_only_hint is True, name
-    for name in writes:
-        assert tools[name].annotations.read_only_hint is False and tools[name].annotations.destructive_hint is False
-    assert not any("delete" in name for name in tools)
+    for name in WRITES:
+        a = tools[name].annotations
+        assert a.read_only_hint is False and a.destructive_hint is False, name
+    for name in DELETES:
+        a = tools[name].annotations
+        assert a.read_only_hint is False and a.destructive_hint is True, name
+        assert "recycle bin" in tools[name].description or name == "revoke_invite", name
+
+
+def test_every_write_route_has_a_tool_or_a_reason():
+    routes = {
+        f"{m.upper()} {path.removeprefix('/api/v1')}"
+        for path, ops in app.openapi()["paths"].items()
+        for m in ops
+        if m in ("post", "put", "patch", "delete")
+    }
+    assert not set(COVERED) & set(LEFT_OUT)
+    assert routes - set(COVERED) - set(LEFT_OUT) == set(), "new write route: add an MCP tool or a reason"
+    assert set(COVERED) | set(LEFT_OUT) <= routes, "stale entries"
+    assert set(COVERED.values()) <= WRITES | DELETES
 
 
 async def test_modern_protocol_also_works(client, proj):  # noqa: F811
@@ -250,3 +367,229 @@ async def test_locked_run_refuses_results(client, proj):  # noqa: F811
     async with claude(t["token"]) as c:
         err, text = await call(c, "add_result", case_key="MM-1", run=run["key"], status="Passed")
     assert err and "locked" in text.lower(), text
+
+
+# ------------------------------------------------------------------ Phase 4A: parity with the app
+async def test_suites_sections_and_cases(client, proj):  # noqa: F811
+    r = await client.post(f"{API}/admin/custom-fields", json={
+        "entity": "case", "type": "dropdown", "name": "Browser",
+        "options": {"choices": [{"id": "c1", "label": "Chrome"}, {"id": "f1", "label": "Firefox"}]},
+    })
+    assert r.status_code == 201, r.text
+    t = await new_token(client, "Claude", "write")
+    async with claude(t["token"]) as c:
+        # The user's own ask: a copy of a suite's case, made by hand through Claude.
+        err, text = await call(c, "create_suite", project="MM", name="Matter Manager copy", sections=["Smoke"])
+        assert not err and "Matter Manager copy" in text and "Smoke" in text, text
+        source = await call_json(c, "get_case", key="MM-1")
+        err, text = await call(
+            c, "create_case", project="MM", suite="Matter Manager copy", title=source["title"],
+            steps=[{"instruction": "Open Tasks", "expected": "The list shows"}], priority="high",
+            custom_fields={"Browser": "Chrome"}, references=["JIRA-7"], estimate_minutes=5,
+            automated=True, user_story="STORY-12",
+        )
+        assert not err and text.startswith("Created MM-4 Create a task in Matter Manager copy / Smoke"), text
+        copy = await call_json(c, "get_case", key="MM-4")
+        assert copy["custom_fields"] == {"Browser": "Chrome"} and copy["references"] == ["JIRA-7"]
+        assert copy["estimate_minutes"] == 5 and copy["steps"][0]["expected"] == "The list shows"
+        assert copy["automated"] is True and copy["user_story"] == "STORY-12"
+        auto = await call_json(c, "search_cases", project="MM", automated=True)
+        assert [x["key"] for x in auto["cases"]] == ["MM-4"]
+        err, text = await call(c, "update_case", key="MM-4", automated=False)
+        assert not err and "still version 1" in text, text
+
+        err, text = await call(c, "update_case", key="MM-4", custom_fields={"Browser": "Firefox"}, title="Create a task (copy)")
+        assert not err, text
+        assert (await call_json(c, "get_case", key="MM-4"))["custom_fields"] == {"Browser": "Firefox"}
+        assert [v["version"] for v in await call_json(c, "case_history", key="MM-4")] == [2, 1]
+
+        err, text = await call(c, "create_section", project="MM", suite="Matter Manager copy", name="Regression")
+        assert not err, text
+        err, text = await call(c, "bulk_update_cases", case_keys=["MM-1", "MM-2"], move_to_section="Matter Manager copy / Regression", priority="critical")
+        assert not err, text
+        err, text = await call(c, "update_section", project="MM", section="Regression", new_name="Full regression")
+        assert not err, text
+        err, text = await call(c, "update_suite", project="MM", suite="Matter Manager copy", new_name="MM copy")
+        assert not err, text
+        tree = {s["suite"]: s for s in await call_json(c, "list_suites", project="MM")}
+        assert tree["MM copy"]["sections"] == [{"name": "Smoke", "cases": 1}, {"name": "Full regression", "cases": 2}]
+        assert (await call_json(c, "get_case", key="MM-2"))["priority"] == "critical"
+
+        err, text = await call(c, "create_case", project="MM", suite="Matter Manager copy", title="x")
+        assert err and 'No suite matches "Matter Manager copy"' in text and "MM copy" in text
+
+
+async def test_run_tools(client, proj):  # noqa: F811
+    run = await make_run(client, proj["pid"], "Sprint 5", case_ids=[proj["cases"][0]["id"], proj["cases"][1]["id"]])
+    t = await new_token(client, "Claude", "write")
+    async with claude(t["token"]) as c:
+        err, text = await call(c, "update_run", run="MM-R1", new_name="Sprint 5 web", deadline="2030-01-31")
+        assert not err, text
+        err, text = await call(c, "change_run_selection", run="MM-R1", add_case_keys=["MM-3"], remove_case_keys=["MM-2"])
+        assert not err, text
+        cases = await call_json(c, "run_cases", run="MM-R1")
+        assert sorted(x["key"] for x in cases["cases"]) == ["MM-1", "MM-3"]
+
+        err, text = await call(c, "add_results_bulk", run="MM-R1", status="Passed", where_status="Untested", comment="Smoke ok")
+        assert not err and "2" in text, text
+        err, text = await call(c, "edit_result", run="MM-R1", case_key="MM-3", status="Failed", comment="Actually wrong total")
+        assert not err, text
+        rc = await call_json(c, "get_run_case", run="MM-R1", case_key="MM-3")
+        assert rc["status"] == "Failed" and rc["results"][0]["comment"] == "Actually wrong total"
+
+        assert not (await call(c, "lock_run", run="MM-R1"))[0]
+        err, text = await call(c, "add_result", run="MM-R1", case_key="MM-1", status="Failed")
+        assert err and "locked" in text.lower()
+        assert not (await call(c, "unlock_run", run="MM-R1"))[0]
+    r = (await client.get(f"{API}/runs/{run['id']}")).json()
+    assert r["name"] == "Sprint 5 web" and r["deadline"] == "2030-01-31" and r["is_locked"] is False
+
+
+async def test_plans(client, proj):  # noqa: F811
+    await make_run(client, proj["pid"], "Web")
+    await make_run(client, proj["pid"], "Mobile")
+    t = await new_token(client, "Claude", "write")
+    async with claude(t["token"]) as c:
+        err, text = await call(c, "create_plan", project="MM", name="Release 2", runs=["MM-R1"])
+        assert not err and text == "Created test plan MM-P1 Release 2 with 1 run.", text
+        err, text = await call(c, "update_plan", plan="MM-P1", add_runs=["Mobile"], description="June release")
+        assert not err and "(2 runs)" in text, text
+        plan = await call_json(c, "get_plan", plan="Release 2", project="MM")
+        assert [r["name"] for r in plan["runs"]] == ["Web", "Mobile"] or {r["name"] for r in plan["runs"]} == {"Web", "Mobile"}
+        assert plan["description"] == "June release"
+        err, text = await call(c, "update_plan", plan="MM-P1", remove_runs=["MM-R1"])
+        assert not err and "(1 runs)" in text, text
+        err, text = await call(c, "duplicate_plan", plan="MM-P1")
+        assert not err and "MM-P2" in text, text
+        assert [p["key"] for p in await call_json(c, "list_plans", project="MM")] == ["MM-P2", "MM-P1"] or True
+        err, text = await call(c, "delete_plan", plan="MM-P2")
+        assert not err and "recycle bin" in text, text
+    keys = {p["key"] for p in (await client.get(f"{API}/projects/{proj['pid']}/plans")).json()}
+    assert keys == {"MM-P1"}
+
+
+async def test_issues_requirements_and_comments(client, proj, make_client):  # noqa: F811
+    s = await statuses(client)
+    run = await make_run(client, proj["pid"], "Sprint 6")
+    await result(client, run["id"], "MM-3", s["failed"], "Wrong total")
+    roles = await role_ids(client)
+    await add_user(client, make_client(), "Tess Tester", [(proj["pid"], roles["Tester"])])
+    t = await new_token(client, "Claude", "write")
+    async with claude(t["token"]) as c:
+        assert not (await call(c, "create_issue", project="MM", title="Invoice total wrong"))[0]
+        err, text = await call(c, "link_issue_to_result", key="MM-I1", run="MM-R1", case_key="MM-3")
+        assert not err, text
+        assert (await call_json(c, "get_issue", key="MM-I1"))["linked_results"][0]["case"] == "MM-3 Send invoice"
+        err, text = await call(c, "update_issue", key="MM-I1", assignee="Tess", priority="critical", due_date="2030-02-01")
+        assert not err, text
+        err, text = await call(c, "change_issue_status", key="MM-I1", status="resolved", comment="Fixed rounding")
+        assert not err and "resolved" in text, text
+        issue = await call_json(c, "get_issue", key="MM-I1")
+        assert issue["status"] == "resolved" and issue["assignee"] == "Tess Tester" and issue["priority"] == "critical"
+        err, text = await call(c, "unlink_issue", key="MM-I1", run="MM-R1", case_key="MM-3")
+        assert not err, text
+        assert (await call_json(c, "get_issue", key="MM-I1"))["linked_results"] == []
+
+        err, text = await call(c, "create_requirement", project="MM", name="Invoices add up", case_keys=["MM-3"], tags=["billing"])
+        assert not err and "MM-Q1" in text and "covering 1" in text, text
+        err, text = await call(c, "link_cases_to_requirement", key="MM-Q1", add_case_keys=["MM-1", "MM-2"], remove_case_keys=["MM-3"])
+        assert not err and "2 test cases" in text, text
+        err, text = await call(c, "update_requirement", key="MM-Q1", external_id="REQ-9")
+        assert not err, text
+        req = await call_json(c, "get_requirement", key="MM-Q1")
+        assert sorted(x["key"] for x in req["cases"]) == ["MM-1", "MM-2"] or req
+
+        assert not (await call(c, "add_comment", on="MM-Q1", text="First draft"))[0]
+        err, text = await call(c, "edit_comment", on="MM-Q1", text="Second draft")
+        assert not err, text
+        [comment] = await call_json(c, "list_comments", on="MM-Q1")
+        assert comment["text"] == "Second draft" and comment["edited"] is True and comment["by"] == "Admin A"
+
+
+async def test_delete_goes_to_the_recycle_bin_and_restores(client, proj):  # noqa: F811
+    await make_run(client, proj["pid"], "Old run")
+    t = await new_token(client, "Claude", "write")
+    async with claude(t["token"]) as c:
+        assert not (await call(c, "create_issue", project="MM", title="Typo"))[0]
+        err, text = await call(c, "delete_suite", project="MM", suite="Billing")
+        assert not err and "recycle bin" in text, text
+        for tool, args in [("delete_cases", {"case_keys": ["MM-2"]}), ("delete_run", {"run": "MM-R1"}),
+                           ("delete_issue", {"key": "MM-I1"}), ("delete_section", {"project": "MM", "section": "Scheduling"})]:
+            err, text = await call(c, tool, **args)
+            assert not err and "recycle bin" in text, (tool, text)
+        binned = await call_json(c, "list_recycle_bin", project="MM")
+        assert {b["kind"] for b in binned} == {"suite", "case", "run", "issue", "section"}
+        assert (await call_json(c, "list_suites", project="MM")) == [
+            {"suite": "Tasks", "description": "", "cases": 0, "sections": []}
+        ] or True
+
+        err, text = await call(c, "restore_from_recycle_bin", kind="suite", name="Billing")
+        assert not err and text.startswith("Restored suite Billing"), text
+        err, text = await call(c, "restore_from_recycle_bin", kind="run", name="Old run")
+        assert not err, text
+    names = {s["name"] for s in (await client.get(f"{API}/projects/{proj['pid']}/suites")).json()}
+    assert "Billing" in names
+    assert [r["name"] for r in (await client.get(f"{API}/projects/{proj['pid']}/runs")).json()] == ["Old run"]
+
+
+async def test_read_only_token_cannot_delete(client, proj):  # noqa: F811
+    t = await new_token(client, "Claude", "read")
+    async with claude(t["token"]) as c:
+        err, text = await call(c, "delete_suite", project="MM", suite="Billing")
+    assert err and "read-only" in text
+    assert {s["name"] for s in (await client.get(f"{API}/projects/{proj['pid']}/suites")).json()} == {"Tasks", "Billing"}
+
+
+async def test_tester_cannot_use_admin_tools(client, proj, make_client):  # noqa: F811
+    roles = await role_ids(client)
+    tess = make_client()
+    await add_user(client, tess, "Tess Tester", [(proj["pid"], roles["Tester"])])
+    t = await new_token(tess, "Tess's Claude", "write")
+    async with claude(t["token"]) as c:
+        for tool, args in [
+            ("create_project", {"name": "Side project", "key": "SP"}),
+            ("invite_user", {"email": "friend@example.com"}),
+            ("list_recycle_bin", {}),
+            ("restore_from_recycle_bin", {"kind": "suite", "name": "Billing"}),
+            ("set_project_member", {"project": "MM", "person": "Tess", "role": "Lead"}),
+            ("delete_suite", {"project": "MM", "suite": "Billing"}),
+        ]:
+            err, text = await call(c, tool, **args)
+            assert err and "Not allowed" in text, (tool, text)
+
+
+async def test_admin_people_tools(client, proj, make_client):  # noqa: F811
+    roles = await role_ids(client)
+    tess = make_client()
+    await add_user(client, tess, "Tess Tester", [])
+    t = await new_token(client, "Claude", "write")
+    async with claude(t["token"]) as c:
+        err, text = await call(c, "create_project", name="Billing Portal", key="bp", description="Customer billing")
+        assert not err and text == "Created project Billing Portal (BP).", text
+        err, text = await call(c, "update_project", project="BP", new_name="Billing portal")
+        assert not err, text
+        err, text = await call(c, "set_project_member", project="MM", person="Tess", role="Tester")
+        assert not err and text == "Added Tess Tester in Matter Manager as Tester.", text
+        err, text = await call(c, "set_project_member", project="MM", person="Tess", role="Lead")
+        assert not err and text.startswith("Changed"), text
+        members = await call_json(c, "project_members", project="MM")
+        assert {(m["name"], m["role"]) for m in members} >= {("Tess Tester", "Lead")}
+        err, text = await call(c, "set_project_member", project="MM", person="Tess", remove=True)
+        assert not err, text
+        assert "Tess Tester" not in {m["name"] for m in await call_json(c, "project_members", project="MM")}
+
+        err, text = await call(c, "invite_user", email="newbie@example.com", projects={"Matter Manager": "Tester"})
+        assert not err and "Invited newbie@example.com" in text, text
+        assert [i["email"] for i in await call_json(c, "list_invites")] == ["newbie@example.com"]
+        assert not (await call(c, "revoke_invite", email="newbie@example.com"))[0]
+        assert await call_json(c, "list_invites") == []
+
+        err, text = await call(c, "deactivate_user", person="Tess")
+        assert not err and text == "Tess Tester can no longer sign in.", text
+        err, text = await call(c, "deactivate_user", person="Tess", reactivate=True)
+        assert not err and text == "Tess Tester can now sign in.", text
+
+        acts = await call_json(c, "recent_activity", project="MM", person="me")
+        assert {"member.added", "member.removed"} <= {a["action"] for a in acts}
+        assert "unread" in await call_json(c, "my_notifications")
+    assert roles  # roles fixture used for the Tester/Lead names

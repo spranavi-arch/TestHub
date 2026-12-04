@@ -178,6 +178,7 @@ async def import_cases(
             },
         )
         case.external_id, case.automation_id = parsed_case.external_id, parsed_case.automation_id
+        case.is_automated, case.user_story = parsed_case.is_automated, parsed_case.user_story
         case.refs = clean_references(parsed_case.references)
         db.add(case)
         pending_versions.append((case, content))
