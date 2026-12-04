@@ -3,7 +3,7 @@ from datetime import datetime
 from typing import Any
 
 from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, func
-from sqlalchemy.dialects.postgresql import JSONB, UUID
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base, created_at_col, uuid_pk
@@ -79,6 +79,8 @@ class TestCase(Base):
     estimate_minutes: Mapped[int | None] = mapped_column(Integer)
     # Identifiers, not content: not versioned. Unique per project (see migration 0003).
     external_id: Mapped[str | None] = mapped_column(String)
+    # References: requirement keys, requirement External IDs or ticket ids (not unique).
+    refs: Mapped[list[str]] = mapped_column(ARRAY(String), nullable=False, default=list)
     automation_id: Mapped[str | None] = mapped_column(String)
     # Not versioned: which field set's fields the form shows.
     field_set_id: Mapped[uuid.UUID | None] = _fk("field_sets.id")

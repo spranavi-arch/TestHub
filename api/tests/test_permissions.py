@@ -18,6 +18,12 @@ ROUTES = [
     ("GET", "/projects/{pid}/members", "project.view", None, 200),
     ("PUT", "/projects/{pid}/members", "project.edit", "CURRENT_MEMBERS", 200),
     ("GET", "/projects/{pid}/activity", "project.view", None, 200),
+    ("GET", "/projects/{pid}/plans", "test_run.view", None, 200),
+    ("POST", "/projects/{pid}/plans", "test_run.edit", {"name": "Release 2.4"}, 201),
+    ("GET", "/projects/{pid}/issues", "issue.view", None, 200),
+    ("POST", "/projects/{pid}/issues", "issue.edit", {"title": "Save button does nothing"}, 201),
+    ("GET", "/projects/{pid}/requirements", "requirement.view", None, 200),
+    ("POST", "/projects/{pid}/requirements", "requirement.edit", {"name": "Users can log in"}, 201),
 ]
 ACTORS = ["admin", "Lead", "Tester", "outsider"]
 

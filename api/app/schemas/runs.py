@@ -40,6 +40,12 @@ class StatusesPut(BaseModel):
 
 class OrgSettings(BaseModel):
     default_estimate_minutes: Minutes | None = None
+    auto_issue_on_failed: bool = False  # create a linked issue for every Failed result
+
+
+class OrgSettingsUpdate(BaseModel):
+    default_estimate_minutes: Minutes | None = None
+    auto_issue_on_failed: bool | None = None
 
 
 # ------------------------------------------------------------------ runs
@@ -68,6 +74,7 @@ class RunCreate(BaseModel):
     deadline: date | None = None
     selection: Selection = Field(default_factory=Selection)
     assignee_id: uuid.UUID | None = None  # assign every case to one person
+    plan_id: uuid.UUID | None = None  # add the new run to this test plan
 
 
 class RunUpdate(BaseModel):
@@ -105,6 +112,9 @@ class RunOut(BaseModel):
     percent_complete: int
     counts: list[StatusCount]
     assignee_count: int
+    plan_id: uuid.UUID | None = None
+    plan_key: str | None = None
+    plan_name: str | None = None
 
 
 class RunCaseOut(BaseModel):
@@ -143,6 +153,13 @@ class AssigneeOut(BaseModel):
 
 
 # ------------------------------------------------------------------ results
+class IssueRef(BaseModel):
+    id: uuid.UUID
+    key: str
+    title: str
+    status: str
+
+
 class ResultIn(BaseModel):
     status_id: uuid.UUID
     comment: Comment = ""
@@ -174,6 +191,7 @@ class ResultOut(BaseModel):
     can_edit: bool
     custom_values: dict[str, Any] = {}
     files: list[AttachmentOut] = []
+    issues: list[IssueRef] = []  # linked issues (only for people who can see issues)
 
 
 class RunCaseDetail(RunCaseOut):

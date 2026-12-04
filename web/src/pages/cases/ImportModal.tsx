@@ -71,6 +71,11 @@ const FIELDS: { field: ImportField; label: string; hint: string }[] = [
     label: "Automation ID",
     hint: "Unique in the project, e.g. a Playwright test title.",
   },
+  {
+    field: "references",
+    label: "References",
+    hint: "Requirement keys or ticket IDs, separated by commas.",
+  },
 ];
 
 const CUSTOM_HINTS: Partial<Record<FieldType, string>> = {

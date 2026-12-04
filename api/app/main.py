@@ -18,9 +18,12 @@ from app.routers import (
     fields,
     imports,
     invites,
+    issues,
     onboarding,
+    plans,
     projects,
     repository,
+    requirements,
     roles,
     runs,
     statuses,
@@ -89,5 +92,8 @@ api.include_router(runs.router)
 api.include_router(dashboard.router)
 api.include_router(onboarding.router)
 api.include_router(fields.router)
+api.include_router(plans.router)
+api.include_router(issues.router)
+api.include_router(requirements.router)
 api.add_api_route("/health", health, methods=["GET"], tags=["health"])
 app.include_router(api)

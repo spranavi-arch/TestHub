@@ -24,7 +24,8 @@ ACTIONS = ["view", "edit", "delete"]
 ALL_PERMISSIONS = [f"{area}.{action}" for area in AREAS for action in ACTIONS]
 
 # Roles seeded for every new organization.
-TESTER_PERMISSIONS = ["project.view", "test_case.view", "test_run.view"]
+# Testers can report bugs (Issues › View and Edit), added in Phase 2B.
+TESTER_PERMISSIONS = ["project.view", "test_case.view", "test_run.view", "issue.view", "issue.edit"]
 LEAD_PERMISSIONS = [f"{area}.{action}" for area in AREAS for action in ("view", "edit")]
 SEED_ROLES = {"Tester": TESTER_PERMISSIONS, "Lead": LEAD_PERMISSIONS}
 

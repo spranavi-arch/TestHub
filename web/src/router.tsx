@@ -19,6 +19,9 @@ import { Profile } from "./pages/Profile";
 import { TestCases } from "./pages/cases/TestCases";
 import { ProjectHome } from "./pages/project/ProjectHome";
 import { Projects } from "./pages/Projects";
+import { IssuesPage } from "./pages/issues/Issues";
+import { PlanPage } from "./pages/plans/PlanPage";
+import { RequirementsPage } from "./pages/requirements/Requirements";
 import { RunPage } from "./pages/runs/RunPage";
 import { TestRuns } from "./pages/runs/TestRuns";
 
@@ -47,8 +50,18 @@ export const router = createBrowserRouter([
       { path: "projects", element: <Projects /> },
       { path: "projects/:projectId", element: <ProjectHome /> },
       { path: "projects/:projectId/cases", element: <TestCases /> },
-      { path: "projects/:projectId/runs", element: <TestRuns /> },
+      { path: "projects/:projectId/runs", element: <TestRuns key="runs" /> },
       { path: "projects/:projectId/runs/:runId", element: <RunPage /> },
+      {
+        path: "projects/:projectId/plans",
+        element: <TestRuns view="plans" key="plans" />,
+      },
+      { path: "projects/:projectId/plans/:planId", element: <PlanPage /> },
+      { path: "projects/:projectId/issues", element: <IssuesPage /> },
+      {
+        path: "projects/:projectId/requirements",
+        element: <RequirementsPage />,
+      },
       { path: "admin/users", element: <AdminUsers /> },
       { path: "admin/roles", element: <AdminRoles /> },
       { path: "admin/statuses", element: <AdminStatuses /> },

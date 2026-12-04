@@ -247,7 +247,7 @@ async def export_cases(
     writer = csv.writer(out)
     writer.writerow(
         ["ID", "Suite", "Section", "Title", "Type", "Priority", "Estimate", "Preconditions", "Steps", "Expected",
-         "External ID", "Automation ID", *[f.name for f in fields]]
+         "External ID", "Automation ID", "References", *[f.name for f in fields]]
     )
     base = await case_list_query(db, project.id, suite_id, section_id, type_id, priority, q, cf)
     query = (
@@ -270,7 +270,7 @@ async def export_cases(
                 html_to_plain(version.preconditions),
                 _numbered([html_to_plain(s.get("instruction", "")) for s in version.steps]),
                 _numbered([html_to_plain(s.get("expected", "")) for s in version.steps]),
-                case.external_id or "", case.automation_id or "", *custom,
+                case.external_id or "", case.automation_id or "", ", ".join(case.refs or []), *custom,
             ])
         if len(rows) < EXPORT_BATCH:
             break

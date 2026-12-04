@@ -20,6 +20,7 @@ import {
   useAllCases,
   useAssignees,
   useCaseTypes,
+  usePlans,
   useSuites,
 } from "../../api/hooks";
 import type {
@@ -45,7 +46,7 @@ function todayLocal() {
 
 /** create: a new run. details: name, description, deadline. selection: which cases are in the run. */
 export type WizardMode =
-  | { kind: "create" }
+  | { kind: "create"; planId?: string }
   | { kind: "details"; run: Run }
   | { kind: "selection"; run: Run; caseIds: string[] };
 
@@ -86,6 +87,10 @@ export function RunWizard({
   const [description, setDescription] = useState(run?.description ?? "");
   const [deadline, setDeadline] = useState(run?.deadline ?? "");
   const [assignee, setAssignee] = useState("");
+  const [planId, setPlanId] = useState(
+    mode.kind === "create" ? (mode.planId ?? "") : "",
+  );
+  const plans = usePlans(projectId);
   const [selection, setSelection] = useState<Selection>(() => ({
     mode: run?.selection_mode ?? "all",
     filter: { ...emptyFilter(), ...(run?.selection_filter ?? {}) },
@@ -122,6 +127,7 @@ export function RunWizard({
             deadline: deadline || null,
             selection,
             assignee_id: assignee || null,
+            plan_id: planId || null,
           },
         });
       }
@@ -138,6 +144,9 @@ export function RunWizard({
     },
     onSuccess: (saved) => {
       queryClient.invalidateQueries({ queryKey: keys.runs(projectId) });
+      queryClient.invalidateQueries({ queryKey: keys.plans(projectId) });
+      if (saved.plan_id)
+        queryClient.invalidateQueries({ queryKey: keys.plan(saved.plan_id) });
       queryClient.setQueryData(keys.run(saved.id), saved);
       queryClient.invalidateQueries({ queryKey: keys.runCases(saved.id) });
       queryClient.invalidateQueries({ queryKey: keys.activity(projectId) });
@@ -263,6 +272,26 @@ export function RunWizard({
                     {assignees.data?.map((a) => (
                       <option key={a.user_id} value={a.user_id}>
                         {a.name}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+              )}
+              {mode.kind === "create" && !!plans.data?.length && (
+                <Field
+                  label="Test plan"
+                  htmlFor="run-plan"
+                  hint="Optional. Groups this run with others, such as one release."
+                >
+                  <Select
+                    id="run-plan"
+                    value={planId}
+                    onChange={(e) => setPlanId(e.target.value)}
+                  >
+                    <option value="">No plan</option>
+                    {plans.data.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.key} · {p.name}
                       </option>
                     ))}
                   </Select>
@@ -524,7 +553,7 @@ function FilterEditor({
   );
 }
 
-function CasePicker({
+export function CasePicker({
   projectId,
   suites,
   value,

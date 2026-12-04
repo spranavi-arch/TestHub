@@ -126,7 +126,7 @@ async def test_export_round_trip(client, proj):
     # Re-import into a second project: the guessed mapping reads every column back.
     other = await create_project(client, key="IO2", name="Second")
     preview = (await client.post(f"{API}/projects/{other['id']}/cases/import/preview", files=files(r.text[1:]))).json()
-    assert preview["mapping"]["external_id"] == 10 and preview["mapping"][f"cf:{component['id']}"] == 12
+    assert preview["mapping"]["external_id"] == 10 and preview["mapping"][f"cf:{component['id']}"] == 13
     assert (await do_import(client, other["id"], r.text[1:], preview["mapping"])).status_code == 200
     copied = (await client.get(f"{API}/projects/{other['id']}/cases")).json()["items"]
     first = (await client.get(f"{API}/cases/{copied[0]['id']}")).json()

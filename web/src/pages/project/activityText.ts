@@ -76,6 +76,34 @@ export function describeActivity(a: Activity): string {
       return `edited test run ${str(d.name)}`;
     case "run.deleted":
       return `deleted test run ${str(d.name)}`;
+    case "plan.created":
+      return `created test plan ${str(d.name)}`;
+    case "plan.updated":
+      return `edited test plan ${str(d.name)}`;
+    case "plan.deleted":
+      return `deleted test plan ${str(d.name)} (its runs were kept)`;
+    case "plan.runs_changed":
+      return `changed the runs in test plan ${str(d.name)}`;
+    case "plan.duplicated":
+      return `created test plan ${str(d.name)} as a copy of ${str(d.from)}`;
+    case "issue.created":
+      return d.automatic
+        ? `created issue ${str(d.title)} from a failed result`
+        : `reported issue ${str(d.title)}`;
+    case "issue.updated":
+      return `edited issue ${str(d.title)}`;
+    case "issue.status_changed":
+      return `moved issue ${str(d.title)} to ${str(d.to).replace("_", " ")}`;
+    case "issue.deleted":
+      return `deleted issue ${str(d.title)}`;
+    case "requirement.created":
+      return `added requirement ${str(d.name)}`;
+    case "requirement.updated":
+      return `edited requirement ${str(d.name)}`;
+    case "requirement.deleted":
+      return `deleted requirement ${str(d.name)}`;
+    case "requirement.cases_changed":
+      return `changed the test cases linked to requirement ${str(d.name)}`;
     case "run.locked":
       return `locked test run ${str(d.name)}`;
     case "run.unlocked":

@@ -2,6 +2,8 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import clsx from "clsx";
 import {
   Briefcase,
+  Bug,
+  FileCheck2,
   ChevronsUpDown,
   CircleDot,
   Cog,
@@ -237,6 +239,14 @@ export function AppShell() {
             <SideLink to={`/projects/${current.id}`} icon={LayoutDashboard} end>
               Overview
             </SideLink>
+            {can(me, current.id, "requirement.view") && (
+              <SideLink
+                to={`/projects/${current.id}/requirements`}
+                icon={FileCheck2}
+              >
+                Requirements
+              </SideLink>
+            )}
             {can(me, current.id, "test_case.view") && (
               <SideLink to={`/projects/${current.id}/cases`} icon={ListChecks}>
                 Test Cases
@@ -245,6 +255,19 @@ export function AppShell() {
             {can(me, current.id, "test_run.view") && (
               <SideLink to={`/projects/${current.id}/runs`} icon={PlayCircle}>
                 Test Runs
+              </SideLink>
+            )}
+            {can(me, current.id, "test_run.view") && (
+              <SideLink
+                to={`/projects/${current.id}/plans`}
+                icon={FolderKanban}
+              >
+                Test Plans
+              </SideLink>
+            )}
+            {can(me, current.id, "issue.view") && (
+              <SideLink to={`/projects/${current.id}/issues`} icon={Bug}>
+                Issues
               </SideLink>
             )}
           </nav>

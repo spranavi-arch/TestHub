@@ -72,6 +72,8 @@ interface FormState {
   preconditions: string;
   external_id: string;
   automation_id: string;
+  /** Comma-separated, as typed. */
+  references: string;
   field_set_id: string;
   custom_values: CustomValues;
 }
@@ -133,6 +135,7 @@ export function CaseEditor({
       preconditions: existing?.preconditions ?? "",
       external_id: existing?.external_id ?? "",
       automation_id: existing?.automation_id ?? "",
+      references: existing?.references.join(", ") ?? "",
       field_set_id: existing?.field_set_id ?? "",
       custom_values: existing?.custom_values ?? {},
     };
@@ -148,7 +151,11 @@ export function CaseEditor({
   );
   const [pendingFiles, setPendingFiles] = useState<File[]>([]);
   const [showAdvanced, setShowAdvanced] = useState(
-    !!(existing?.external_id || existing?.automation_id),
+    !!(
+      existing?.external_id ||
+      existing?.automation_id ||
+      existing?.references.length
+    ),
   );
 
   useEffect(() => {
@@ -192,6 +199,10 @@ export function CaseEditor({
         })),
         external_id: form.external_id,
         automation_id: form.automation_id,
+        references: form.references
+          .split(",")
+          .map((r) => r.trim())
+          .filter(Boolean),
         ...customBody(),
       };
       const saved = existing
@@ -235,6 +246,7 @@ export function CaseEditor({
           preconditions: "",
           external_id: "",
           automation_id: "",
+          references: "",
           custom_values: {},
         };
         setBaseline(next);
@@ -632,6 +644,20 @@ export function CaseEditor({
                 onChange={(e) => set("automation_id", e.target.value)}
               />
             </Field>
+            <div className="sm:col-span-2">
+              <Field
+                label="References"
+                htmlFor="case-references"
+                hint="Requirement keys (like MM-Q4), requirement External IDs or ticket IDs, separated by commas. A matching requirement links this case."
+              >
+                <Input
+                  id="case-references"
+                  value={form.references}
+                  placeholder="e.g. MM-Q4, AB#1234"
+                  onChange={(e) => set("references", e.target.value)}
+                />
+              </Field>
+            </div>
           </div>
         </Collapsible>
 

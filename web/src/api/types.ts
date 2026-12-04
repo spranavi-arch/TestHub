@@ -171,6 +171,10 @@ export interface CaseDetail extends CaseSummary {
   updated_by_name: string | null;
   field_set_id: string | null;
   custom_values: CustomValues;
+  /** Requirement keys, requirement External IDs or ticket ids. */
+  references: string[];
+  /** Linked requirements (empty without Requirements › View). */
+  requirements: { id: string; key: string; name: string }[];
 }
 
 export interface CasePage {
@@ -207,7 +211,8 @@ export type ImportField =
   | "type"
   | "estimate"
   | "external_id"
-  | "automation_id";
+  | "automation_id"
+  | "references";
 
 export interface ImportPreview {
   headers: string[];
@@ -261,6 +266,7 @@ export interface ResultStatus {
 
 export interface OrgSettings {
   default_estimate_minutes: number | null;
+  auto_issue_on_failed: boolean;
 }
 
 export interface SelectionFilter {
@@ -296,6 +302,9 @@ export interface Run {
   percent_complete: number;
   counts: { status_id: string; count: number }[];
   assignee_count: number;
+  plan_id: string | null;
+  plan_key: string | null;
+  plan_name: string | null;
 }
 
 export interface RunCase {
@@ -335,6 +344,7 @@ export interface RunResult {
   can_edit: boolean;
   custom_values: CustomValues;
   files: AttachmentInfo[];
+  issues: IssueRef[];
 }
 
 export interface RunCaseDetail extends RunCase {
@@ -510,4 +520,122 @@ export interface Job {
   created_at: string;
   started_at: string | null;
   finished_at: string | null;
+}
+
+// ------------------------------------------------------------------ Phase 2B
+export interface Plan {
+  id: string;
+  key: string;
+  number: number;
+  project_id: string;
+  name: string;
+  description: string;
+  created_by_name: string | null;
+  created_at: string;
+  run_count: number;
+  total: number;
+  completed: number;
+  percent_complete: number;
+  passed: number;
+  percent_passed: number;
+  overdue_runs: number;
+  counts: { status_id: string; count: number }[];
+}
+
+export interface PlanDetail extends Plan {
+  runs: Run[];
+  skipped_runs?: string[];
+}
+
+export type IssueStatus =
+  "new" | "in_progress" | "resolved" | "blocked" | "closed";
+
+export interface IssueRef {
+  id: string;
+  key: string;
+  title: string;
+  status: IssueStatus;
+}
+
+export interface Issue {
+  id: string;
+  key: string;
+  number: number;
+  project_id: string;
+  title: string;
+  status: IssueStatus;
+  priority: Priority;
+  assignee_id: string | null;
+  assignee_name: string | null;
+  reporter_id: string | null;
+  reporter_name: string | null;
+  due_date: string | null;
+  created_at: string;
+  updated_at: string;
+  result_count: number;
+}
+
+export interface LinkedResult {
+  result_id: string;
+  run_id: string;
+  run_key: string;
+  run_name: string;
+  run_case_id: string;
+  case_key: string;
+  case_title: string;
+  status_id: string;
+  created_by_name: string | null;
+  created_at: string;
+}
+
+export interface IssueEvent {
+  id: string;
+  kind: "created" | "updated" | "status" | "linked" | "unlinked";
+  data: Record<string, unknown>;
+  actor_name: string | null;
+  created_at: string;
+}
+
+export interface IssueDetail extends Issue {
+  description: string;
+  results: LinkedResult[];
+  events: IssueEvent[];
+}
+
+export interface IssuePage {
+  items: Issue[];
+  total: number;
+}
+
+export type RequirementStatus =
+  "not_tested" | "in_progress" | "passed" | "failed" | "blocked";
+
+export interface Requirement {
+  id: string;
+  key: string;
+  number: number;
+  project_id: string;
+  name: string;
+  external_id: string | null;
+  tags: string[];
+  status: RequirementStatus;
+  case_count: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface RequirementCase {
+  id: string;
+  key: string;
+  title: string;
+  priority: Priority;
+  via: "link" | "reference";
+  status_id: string | null;
+  trend: string[];
+}
+
+export interface RequirementDetail extends Requirement {
+  description: string;
+  created_by_name: string | null;
+  cases: RequirementCase[];
 }

@@ -25,6 +25,7 @@ from app.core.keys import next_number
 from app.core.permissions import Access, load_for, require_access
 from app.core.richtext import clean_html
 from app.core.tenancy import get_current_user, get_db
+from app.core.tracking import clean_references, requirement_key, requirements_for_case
 from app.models import CustomField, FieldSet, Result, RunCase, Section, TestCase, TestCaseType, TestCaseVersion, TestRun, TestSuite, User
 from app.routers.repository import load_section
 from app.schemas.repository import (
@@ -32,6 +33,7 @@ from app.schemas.repository import (
     CaseBulk,
     CaseCreate,
     CaseDetail,
+    LinkedRequirement,
     CaseOut,
     CasePage,
     CaseUpdate,
@@ -143,7 +145,8 @@ def _out(case: TestCase, suite_id: uuid.UUID, type_name: str | None, project_key
     )
 
 
-async def _detail(db: AsyncSession, case: TestCase, project_key: str) -> CaseDetail:
+async def _detail(db: AsyncSession, case: TestCase, access: Access) -> CaseDetail:
+    project_key = access.project.key
     row = (
         await db.execute(
             select(Section.suite_id, TestCaseType.name, Creator.name, Updater.name)
@@ -163,6 +166,13 @@ async def _detail(db: AsyncSession, case: TestCase, project_key: str) -> CaseDet
         automation_id=case.automation_id,
         field_set_id=case.field_set_id,
         custom_values=version.custom_values or {},
+        references=list(case.refs or []),
+        requirements=[
+            LinkedRequirement(id=r.id, key=requirement_key(project_key, r.number), name=r.name)
+            for r in await requirements_for_case(db, case, project_key)
+        ]
+        if access.can("requirement.view")
+        else [],
         preconditions=version.preconditions,
         steps=[Step(**s) for s in version.steps],
         created_at=case.created_at,
@@ -278,7 +288,7 @@ async def create_case(
     await check_type(db, body.type_id)
     ids = {f: getattr(body, f) for f in ID_FIELDS}
     await check_ids(db, access.project.id, ids)
-    content = body.model_dump(exclude={"section_id", *ID_FIELDS})
+    content = body.model_dump(exclude={"section_id", "references", *ID_FIELDS})
     content["custom_values"] = await case_values(db, access.project.id, body.field_set_id, body.custom_values)
     if content["estimate_minutes"] is None:
         content["estimate_minutes"] = await default_estimate(db, user.org_id)
@@ -288,13 +298,14 @@ async def create_case(
         position=await next_case_position(db, section.id), content=content,
     )
     case.external_id, case.automation_id = ids["external_id"], ids["automation_id"]
+    case.refs = clean_references(body.references)
     db.add(case)
     await db.flush()
     add_version(db, case, content, user)
     await db.flush()
     await db.refresh(case)
     await _log(db, user, access.project.id, "case.created", case)
-    return await _detail(db, case, access.project.key)
+    return await _detail(db, case, access)
 
 
 # ------------------------------------------------------------------ one case
@@ -303,7 +314,7 @@ async def get_case(
     case_id: uuid.UUID, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)
 ) -> CaseDetail:
     case, access = await load_case(db, user, case_id, "test_case.view")
-    return await _detail(db, case, access.project.key)
+    return await _detail(db, case, access)
 
 
 @router.patch("/cases/{case_id}", response_model=CaseDetail)
@@ -334,6 +345,11 @@ async def update_case(
             case.position = await next_case_position(db, section.id)
             await _log(db, user, access.project.id, "case.moved", case, {"section": section.name})
 
+    refs = data.pop("references", None)
+    refs_changed = refs is not None and clean_references(refs) != list(case.refs or [])
+    if refs_changed:
+        case.refs = clean_references(refs)
+        case.updated_by, case.updated_at = user.id, datetime.now(UTC)
     ids = {f: data.pop(f) for f in ID_FIELDS if f in data}
     ids = {f: v for f, v in ids.items() if v != getattr(case, f)}
     if ids:
@@ -377,14 +393,14 @@ async def update_case(
         case.updated_by = user.id
         case.updated_at = datetime.now(UTC)
         add_version(db, case, new_content, user)
-        extra = sorted(ids) + (["field_set"] if set_changed else [])
+        extra = sorted(ids) + (["field_set"] if set_changed else []) + (["references"] if refs_changed else [])
         await _log(db, user, access.project.id, "case.updated", case, {"version": case.version_no, "fields": changed + extra})
-    elif ids or set_changed:
-        extra = sorted(ids) + (["field_set"] if set_changed else [])
+    elif ids or set_changed or refs_changed:
+        extra = sorted(ids) + (["field_set"] if set_changed else []) + (["references"] if refs_changed else [])
         await _log(db, user, access.project.id, "case.updated", case, {"version": case.version_no, "fields": extra})
     await db.flush()
     await db.refresh(case)
-    return await _detail(db, case, access.project.key)
+    return await _detail(db, case, access)
 
 
 @router.delete("/cases/{case_id}", status_code=status.HTTP_204_NO_CONTENT)

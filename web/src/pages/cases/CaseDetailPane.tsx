@@ -2,6 +2,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import clsx from "clsx";
 import { Clock, Pencil, Trash2, X } from "lucide-react";
 import { useState } from "react";
+import { Link } from "react-router";
 
 import { api, errorText } from "../../api/client";
 import {
@@ -216,6 +217,33 @@ export function CaseDetailPane({
                     {testCase.automation_id ?? "—"}
                   </span>
                 </Meta>
+              </dl>
+            )}
+            {(testCase.references.length > 0 ||
+              testCase.requirements.length > 0) && (
+              <dl className="grid grid-cols-2 gap-3">
+                {testCase.references.length > 0 && (
+                  <Meta label="References">
+                    <span className="break-words">
+                      {testCase.references.join(", ")}
+                    </span>
+                  </Meta>
+                )}
+                {testCase.requirements.length > 0 && (
+                  <Meta label="Requirements">
+                    <span className="flex flex-col gap-0.5">
+                      {testCase.requirements.map((r) => (
+                        <Link
+                          key={r.id}
+                          to={`/projects/${projectId}/requirements?requirement=${r.id}`}
+                          className="text-brand hover:underline"
+                        >
+                          {r.key} {r.name}
+                        </Link>
+                      ))}
+                    </span>
+                  </Meta>
+                )}
               </dl>
             )}
             <section>

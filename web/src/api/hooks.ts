@@ -21,6 +21,12 @@ import type {
   CaseTypeAdmin,
   CustomField,
   FieldEntity,
+  IssueDetail,
+  IssuePage,
+  Plan,
+  PlanDetail,
+  Requirement,
+  RequirementDetail,
   FieldSet,
   ImportMapping,
   Job,
@@ -77,6 +83,17 @@ export const keys = {
   job: (id: string) => ["jobs", id] as const,
   importMappings: (projectId: string) =>
     ["projects", projectId, "import-mappings"] as const,
+  plans: (projectId: string) => ["projects", projectId, "plans"] as const,
+  plan: (id: string) => ["plans", id] as const,
+  issues: (projectId: string) => ["projects", projectId, "issues"] as const,
+  issueList: (projectId: string, params: Record<string, unknown>) =>
+    ["projects", projectId, "issues", params] as const,
+  issue: (id: string) => ["issues", id] as const,
+  requirements: (projectId: string) =>
+    ["projects", projectId, "requirements"] as const,
+  requirementList: (projectId: string, params: Record<string, unknown>) =>
+    ["projects", projectId, "requirements", params] as const,
+  requirement: (id: string) => ["requirements", id] as const,
 };
 
 export const useMe = () =>
@@ -396,4 +413,78 @@ export const useImportMappings = (projectId: string, enabled = true) =>
     queryFn: () =>
       api<ImportMapping[]>(`/projects/${projectId}/import-mappings`),
     enabled,
+  });
+
+// ------------------------------------------------------------------ Phase 2B
+export const usePlans = (projectId: string) =>
+  useQuery({
+    queryKey: keys.plans(projectId),
+    queryFn: () => api<Plan[]>(`/projects/${projectId}/plans`),
+  });
+
+export const usePlan = (id: string) =>
+  useQuery({
+    queryKey: keys.plan(id),
+    queryFn: () => api<PlanDetail>(`/plans/${id}`),
+  });
+
+export interface IssueQuery {
+  q?: string;
+  status?: string[];
+  priority?: string[];
+  assignee_id?: string;
+  reporter_id?: string;
+  sort?: "key" | "title" | "priority" | "due_date";
+  direction?: "asc" | "desc";
+}
+
+export function useIssues(
+  projectId: string,
+  params: IssueQuery,
+  enabled = true,
+) {
+  const search = new URLSearchParams();
+  for (const s of params.status ?? []) search.append("status", s);
+  for (const p of params.priority ?? []) search.append("priority", p);
+  if (params.q) search.set("q", params.q);
+  if (params.assignee_id) search.set("assignee_id", params.assignee_id);
+  if (params.reporter_id) search.set("reporter_id", params.reporter_id);
+  if (params.sort) search.set("sort", params.sort);
+  if (params.direction) search.set("direction", params.direction);
+  search.set("limit", "500");
+  return useQuery({
+    queryKey: keys.issueList(projectId, { ...params }),
+    queryFn: () => api<IssuePage>(`/projects/${projectId}/issues?${search}`),
+    placeholderData: keepPreviousData,
+    enabled,
+  });
+}
+
+export const useIssue = (id: string | null) =>
+  useQuery({
+    queryKey: keys.issue(id ?? ""),
+    queryFn: () => api<IssueDetail>(`/issues/${id}`),
+    enabled: !!id,
+  });
+
+export function useRequirements(
+  projectId: string,
+  params: { q?: string; tags?: string[] } = {},
+) {
+  const search = new URLSearchParams();
+  if (params.q) search.set("q", params.q);
+  for (const t of params.tags ?? []) search.append("tag", t);
+  return useQuery({
+    queryKey: keys.requirementList(projectId, { ...params }),
+    queryFn: () =>
+      api<Requirement[]>(`/projects/${projectId}/requirements?${search}`),
+    placeholderData: keepPreviousData,
+  });
+}
+
+export const useRequirement = (id: string | null) =>
+  useQuery({
+    queryKey: keys.requirement(id ?? ""),
+    queryFn: () => api<RequirementDetail>(`/requirements/${id}`),
+    enabled: !!id,
   });

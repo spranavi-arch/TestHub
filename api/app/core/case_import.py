@@ -13,6 +13,7 @@ from app.core.cases import add_version, default_estimate, new_case
 from app.core.csv_import import CUSTOM_PREFIX, ParsedFile, build_cases, parse_custom_cell
 from app.core.custom_fields import FieldValueError, applicable_fields, clean_value, project_members
 from app.core.keys import next_numbers
+from app.core.tracking import clean_references
 from app.models import CustomField, Section, TestCase, TestCaseType, TestSuite, User
 
 MAX_ERRORS = 100
@@ -177,6 +178,7 @@ async def import_cases(
             },
         )
         case.external_id, case.automation_id = parsed_case.external_id, parsed_case.automation_id
+        case.refs = clean_references(parsed_case.references)
         db.add(case)
         pending_versions.append((case, content))
         if index % 1000 == 0:

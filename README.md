@@ -114,11 +114,20 @@ Use two browser windows: your admin, and a private window for a Tester.
 6. Import a file over 5,000 rows: it runs in the background with a progress bar, and **Admin › Jobs** lists it.
 7. In a run, **Add result** waits for Build; the result history shows it. Bulk results skip required result fields (the bar says which).
 
+## Phase 2B: manual check (plans, issues, requirements)
+
+1. **Test Plans** (sidebar, under Test Runs): create a plan "Release 2.4". **Add runs** picks existing runs ("Only runs not in a plan" is on by default); **New run in plan** opens the run wizard with the plan chosen. The tiles show runs, cases, % complete, % passed and overdue runs. A plan holds up to 50 runs.
+2. **⋯ › Duplicate for the next cycle**: a copy of the plan with fresh runs. Each run's selection is applied again to today's cases, people keep their cases, and everything starts Untested.
+3. In a run, record **Failed** on a case: the result shows **Add issue** (prefilled title, the comment as description) and **Link existing**. The new issue's key (MM-I1) appears on the result.
+4. **Issues**: filter by status, priority, assignee, reporter; sort by key, title, priority or due date. The side panel has **Change status** (with an optional comment) and a **History** tab. Testers can report and edit issues, not delete them.
+5. **Admin › Settings › Create an issue for every Failed result** (off by default): each failure, single or bulk, then gets its own issue.
+6. **Requirements**: add one with an External ID and tags, then **Link test cases**. Its status follows the cases' latest results: Failed if any failed, Blocked if any blocked, Passed when all passed. A case can also link itself: put the requirement's key or External ID in **Advanced › References** on the case form.
+
 ## Not built yet
 
 | Item | Comes in |
 |---|---|
-| Test plans, issues, requirements (2B); comments, notifications, recycle bin and restore, audit log (2C). Emails are still sent directly; they move to the worker in 2C | Phase 2 |
+| Comments, notifications, recycle bin and restore, audit log (2C); project and run dashboards (2D). Emails are still sent directly; they move to the worker in 2C | Phase 2 |
 | Global search | Later |
 | API tokens and `cli/` for automation results | Phase 3 |
 | SSO, Bicep files in `infra/` | Phase 4 / when an Azure account exists |

@@ -25,6 +25,15 @@ def _blank_to_none(v: object) -> object:
 
 
 # External ID / Automation ID: trimmed, blank means "none".
+Reference = Annotated[str, StringConstraints(max_length=500)]
+
+
+class LinkedRequirement(BaseModel):
+    id: uuid.UUID
+    key: str
+    name: str
+
+
 ExternalId = Annotated[Annotated[str, StringConstraints(max_length=200)] | None, BeforeValidator(_blank_to_none)]
 
 
@@ -95,6 +104,8 @@ class CaseFields(BaseModel):
     automation_id: ExternalId = None
     field_set_id: uuid.UUID | None = None
     custom_values: dict[str, Any] = Field(default_factory=dict)  # field id -> value
+    # Requirement keys (MM-Q4), requirement External IDs or ticket ids. Commas split entries.
+    references: list[Reference] = Field(default_factory=list, max_length=50)
 
 
 class CaseCreate(CaseFields):
@@ -116,6 +127,7 @@ class CaseUpdate(BaseModel):
     automation_id: ExternalId = None
     field_set_id: uuid.UUID | None = None  # send null to clear
     custom_values: dict[str, Any] | None = None  # the full set of values; omit to keep them
+    references: list[Reference] | None = Field(default=None, max_length=50)  # omit to keep
 
 
 class CaseOut(BaseModel):
@@ -140,6 +152,8 @@ class CaseDetail(CaseOut):
     automation_id: str | None
     field_set_id: uuid.UUID | None
     custom_values: dict[str, Any]
+    references: list[str] = []
+    requirements: list[LinkedRequirement] = []  # only for people who can see requirements
     preconditions: str
     steps: list[Step]
     created_at: datetime

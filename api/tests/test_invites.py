@@ -40,7 +40,7 @@ async def test_invite_email_accept_and_project_access(make_client):
     assert r.status_code == 200, r.text
     me = r.json()
     assert me["user"]["is_admin"] is False
-    assert [(p["key"], p["permissions"]) for p in me["projects"]] == [("INV", ["project.view", "test_case.view", "test_run.view"])]
+    assert [(p["key"], p["permissions"]) for p in me["projects"]] == [("INV", ["project.view", "test_case.view", "test_run.view", "issue.view", "issue.edit"])]
 
     # Signed in by the accept call; sees only the invited project.
     assert [p["key"] for p in (await newbie.get(f"{API}/projects")).json()] == ["INV"]

@@ -30,16 +30,22 @@ from app.core.runs import (
     untested_status_id,
 )
 from app.core.tenancy import get_current_user, get_db
+from app.core.tracking import create_issue, issue_key, plan_for_new_run, plan_key
 from app.models import (
     Attachment,
+    Issue,
+    Organization,
     ProjectMember,
     Result,
+    ResultIssue,
+    ResultStatus,
     Role,
     RunCase,
     Section,
     TestCase,
     TestCaseType,
     TestCaseVersion,
+    TestPlan,
     TestRun,
     TestSuite,
     User,
@@ -50,6 +56,7 @@ from app.schemas.repository import Step
 from app.schemas.runs import (
     Assign,
     AssigneeOut,
+    IssueRef,
     BulkResultIn,
     BulkResultOut,
     ResultEdit,
@@ -157,6 +164,12 @@ async def _summaries(db: AsyncSession, runs: list[TestRun], project_key: str) ->
             )
         ).all()
     )
+    plan_ids = {r.plan_id for r in runs if r.plan_id}
+    plans = (
+        {p.id: p for p in (await db.scalars(select(TestPlan).where(TestPlan.id.in_(plan_ids), TestPlan.deleted_at.is_(None)))).all()}
+        if plan_ids
+        else {}
+    )
     out = []
     for r in runs:
         by_status = counts.get(r.id, {})
@@ -174,6 +187,9 @@ async def _summaries(db: AsyncSession, runs: list[TestRun], project_key: str) ->
                 percent_complete=round(100 * completed / total) if total else 0,
                 counts=[StatusCount(status_id=sid, count=by_status[sid]) for sid in order],
                 assignee_count=assignees.get(r.id, 0),
+                plan_id=r.plan_id if r.plan_id in plans else None,
+                plan_key=plan_key(project_key, plans[r.plan_id].number) if r.plan_id in plans else None,
+                plan_name=plans[r.plan_id].name if r.plan_id in plans else None,
             )
         )
     return out
@@ -258,6 +274,7 @@ async def create_run(
 ) -> RunOut:
     check_deadline(user, body.deadline)
     await check_assignee(db, access.project.id, body.assignee_id)
+    plan = await plan_for_new_run(db, access.project.id, body.plan_id)
     chosen = await resolve_selection(db, access.project.id, body.selection)
     if not chosen:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "No test cases match this selection")
@@ -267,7 +284,7 @@ async def create_run(
         name=body.name, description=body.description, deadline=body.deadline,
         selection_mode=body.selection.mode,
         selection_filter=body.selection.filter.model_dump(mode="json") if body.selection.mode == "filter" else {},
-        created_by=user.id,
+        created_by=user.id, plan_id=plan.id if plan else None,
     )
     db.add(run)
     await db.flush()
@@ -485,7 +502,7 @@ async def list_run_cases(
     return RunCasePage(items=[_run_case_out(r, access.project.key) for r in rows], total=total)
 
 
-async def _results_out(db: AsyncSession, run_case: RunCase, user: User, locked: bool) -> list[ResultOut]:
+async def _results_out(db: AsyncSession, run_case: RunCase, user: User, locked: bool, access: Access) -> list[ResultOut]:
     rows = (
         await db.execute(
             select(Result, User.name)
@@ -509,12 +526,24 @@ async def _results_out(db: AsyncSession, run_case: RunCase, user: User, locked: 
             files.setdefault(a.owner_id, []).append(
                 AttachmentOut(id=a.id, owner_type=a.owner_type, owner_id=a.owner_id, filename=a.filename, size=a.size, mime=a.mime, created_at=a.created_at)
             )
+    issues: dict[uuid.UUID, list[IssueRef]] = {}
+    if rows and access.can("issue.view"):
+        linked = await db.execute(
+            select(ResultIssue.result_id, Issue)
+            .join(Issue, Issue.id == ResultIssue.issue_id)
+            .where(ResultIssue.result_id.in_([r.id for r, _ in rows]), Issue.deleted_at.is_(None))
+            .order_by(Issue.number)
+        )
+        for result_id, issue in linked.all():
+            issues.setdefault(result_id, []).append(
+                IssueRef(id=issue.id, key=issue_key(access.project.key, issue.number), title=issue.title, status=issue.status)
+            )
     return [
         ResultOut(
             id=r.id, run_case_id=r.run_case_id, status_id=r.status_id, comment=r.comment, time_spent_min=r.time_spent_min,
             created_by=r.created_by, created_by_name=name, created_at=r.created_at, updated_at=r.updated_at,
             can_edit=r.created_by == user.id and not locked, files=files.get(r.id, []),
-            custom_values=r.custom_values or {},
+            custom_values=r.custom_values or {}, issues=issues.get(r.id, []),
         )
         for r, name in rows
     ]
@@ -529,7 +558,7 @@ async def _detail(db: AsyncSession, rc: RunCase, run: TestRun, access: Access, u
         run_id=run.id, run_key=run_key(access.project.key, run.number), run_name=run.name, run_locked=run.is_locked,
         preconditions=version.preconditions, steps=[Step(**s) for s in version.steps],
         case_custom_values=version.custom_values or {},
-        results=await _results_out(db, rc, user, run.is_locked),
+        results=await _results_out(db, rc, user, run.is_locked, access),
     )
 
 
@@ -542,6 +571,41 @@ async def get_run_case(
 
 
 # ------------------------------------------------------------------ results
+async def auto_issues(db: AsyncSession, user: User, run: TestRun, access: Access, recorded: ResultStatus, made: list[tuple[RunCase, Result]]) -> None:
+    """With the org setting on, every Failed result gets its own new issue, reported by the tester."""
+    if recorded.system_key != "failed" or not made:
+        return
+    settings = await db.scalar(select(Organization.settings).where(Organization.id == user.org_id)) or {}
+    if not settings.get("auto_issue_on_failed"):
+        return
+    rows = dict(
+        (
+            await db.execute(
+                select(RunCase.id, TestCase.number)
+                .join(TestCase, TestCase.id == RunCase.case_id)
+                .where(RunCase.id.in_([rc.id for rc, _ in made]))
+            )
+        ).all()
+    )
+    versions = dict(
+        (
+            await db.execute(
+                select(RunCase.id, TestCaseVersion.priority)
+                .join(TestCaseVersion, TestCaseVersion.id == RunCase.case_version_id)
+                .where(RunCase.id.in_([rc.id for rc, _ in made]))
+            )
+        ).all()
+    )
+    rkey = run_key(access.project.key, run.number)
+    for rc, result in made:
+        await create_issue(
+            db, user=user, project_id=access.project.id,
+            title=f"{case_key(access.project.key, rows[rc.id])} failed in {rkey}",
+            description=result.comment, priority=versions.get(rc.id, "medium"),
+            result_ids=[result.id], automatic=True,
+        )
+
+
 def _new_result(user: User, rc: RunCase, body: ResultIn, comment: str, values: dict) -> Result:
     return Result(
         id=uuid.uuid4(), org_id=user.org_id, run_case_id=rc.id, status_id=body.status_id, comment=comment,
@@ -560,10 +624,12 @@ async def add_result(
 ) -> RunCaseDetail:
     rc, run, access = await load_run_case(db, user, run_case_id, "test_run.view")  # rule 4: View is enough
     ensure_unlocked(run)
-    await result_status(db, body.status_id)
+    chosen = await result_status(db, body.status_id)
     values = await result_values(db, access.project.id, body.custom_values)
-    db.add(_new_result(user, rc, body, clean_html(body.comment), values))
+    result = _new_result(user, rc, body, clean_html(body.comment), values)
+    db.add(result)
     await db.flush()
+    await auto_issues(db, user, run, access, chosen, [(rc, result)])
     await refresh_status(db, rc)
     run.updated_at = datetime.now(UTC)
     return await _detail(db, rc, run, access, user)
@@ -575,7 +641,7 @@ async def bulk_results(
 ) -> BulkResultOut:
     run, access = await load_run(db, user, run_id, "test_run.view")
     ensure_unlocked(run)
-    await result_status(db, body.status_id)
+    chosen = await result_status(db, body.status_id)
     cases = (await db.scalars(select(RunCase).where(RunCase.run_id == run.id, RunCase.id.in_(body.run_case_ids)))).all()
     if len(cases) != len(set(body.run_case_ids)):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Some test cases were not found in this run")
@@ -583,8 +649,10 @@ async def bulk_results(
     comment = clean_html(body.comment)
     # Bulk results skip required result fields: one form can't sensibly fill them for every case.
     values = await result_values(db, access.project.id, body.custom_values, check_required=False)
-    db.add_all(_new_result(user, rc, body, comment, values) for rc in cases)
+    made = [(rc, _new_result(user, rc, body, comment, values)) for rc in cases]
+    db.add_all(result for _, result in made)
     await db.flush()
+    await auto_issues(db, user, run, access, chosen, made)
     for rc in cases:
         await refresh_status(db, rc)
     run.updated_at = datetime.now(UTC)

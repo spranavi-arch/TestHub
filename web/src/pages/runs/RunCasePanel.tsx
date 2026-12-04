@@ -2,7 +2,9 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import clsx from "clsx";
 import {
   AlertTriangle,
+  Bug,
   Clock,
+  Link2,
   FileText,
   Lock,
   Paperclip,
@@ -11,12 +13,15 @@ import {
   X,
 } from "lucide-react";
 import { useState } from "react";
+import { Link } from "react-router";
 
 import { api, errorText } from "../../api/client";
 import {
   keys,
   useApplicableFields,
   useCustomFields,
+  useIssues,
+  useMe,
   useRunCase,
   useStatusMap,
 } from "../../api/hooks";
@@ -36,10 +41,13 @@ import {
 import { RichTextEditor, RichTextView } from "../../components/RichText";
 import { Button } from "../../components/ui/Button";
 import { FormError } from "../../components/ui/Field";
-import { Input } from "../../components/ui/Input";
+import { Input, Select } from "../../components/ui/Input";
+import { Modal } from "../../components/ui/Modal";
 import { Spinner } from "../../components/ui/Spinner";
 import { useToast } from "../../components/ui/Toast";
 import { formatBytes, formatDateTime, formatMinutes } from "../../lib/format";
+import { can } from "../../lib/perms";
+import { IssueFormModal, IssueStatusBadge } from "../issues/IssueParts";
 import { rawAttachmentUrl, uploadAttachment } from "../../lib/upload";
 import { StepsTable } from "../cases/CaseDetailPane";
 import { PriorityBadge } from "../cases/Priority";
@@ -57,6 +65,8 @@ export function RunCasePanel({ runCaseId, projectId, onClose }: Props) {
   const { data: rc, isPending, error } = useRunCase(runCaseId);
   const { list: statuses, byId } = useStatusMap();
   const { data: allFields = [] } = useCustomFields();
+  const { data: me } = useMe();
+  const canIssue = can(me, projectId, "issue.edit");
   const queryClient = useQueryClient();
   const byPosition = (a: CustomField, b: CustomField) =>
     a.position - b.position;
@@ -186,6 +196,8 @@ export function RunCasePanel({ runCaseId, projectId, onClose }: Props) {
                   projectId={projectId}
                   resultFields={resultFields}
                   onSaved={afterChange}
+                  rc={rc}
+                  canIssue={canIssue}
                 />
               ))}
             </ol>
@@ -431,6 +443,8 @@ function ResultItem({
   projectId,
   resultFields,
   onSaved,
+  rc,
+  canIssue,
 }: {
   result: RunResult;
   statuses: ResultStatus[];
@@ -438,7 +452,17 @@ function ResultItem({
   projectId: string;
   resultFields: CustomField[];
   onSaved: (d: RunCaseDetail) => void;
+  rc: RunCaseDetail;
+  canIssue: boolean;
 }) {
+  const queryClient = useQueryClient();
+  const [issueDialog, setIssueDialog] = useState<"new" | "link" | null>(null);
+  const statusKey = byId.get(result.status_id)?.system_key;
+  const issueWorthy = statusKey === "failed" || statusKey === "blocked";
+  const afterIssue = () => {
+    setIssueDialog(null);
+    queryClient.invalidateQueries({ queryKey: keys.runCase(rc.id) });
+  };
   const applicable = useApplicableFields("result", projectId);
   const [values, setValues] = useState<CustomValues>(
     result.custom_values ?? {},
@@ -597,8 +621,147 @@ function ResultItem({
               ))}
             </ul>
           )}
+          {(result.issues.length > 0 || (canIssue && issueWorthy)) && (
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              {result.issues.map((i) => (
+                <Link
+                  key={i.id}
+                  to={`/projects/${projectId}/issues?issue=${i.id}`}
+                  className="inline-flex items-center gap-1.5 rounded-md border border-border px-2 py-1 text-xs hover:bg-surface-2"
+                >
+                  <Bug className="size-3.5 text-muted" aria-hidden />
+                  <span className="font-medium">{i.key}</span>
+                  <span className="max-w-48 truncate">{i.title}</span>
+                  <IssueStatusBadge status={i.status} />
+                </Link>
+              ))}
+              {canIssue && issueWorthy && (
+                <>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => setIssueDialog("new")}
+                  >
+                    <Bug className="size-4" /> Add issue
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => setIssueDialog("link")}
+                  >
+                    <Link2 className="size-4" /> Link existing
+                  </Button>
+                </>
+              )}
+            </div>
+          )}
         </>
       )}
+      {issueDialog === "new" && (
+        <IssueFormModal
+          projectId={projectId}
+          resultId={result.id}
+          title={`Add issue for ${rc.key}`}
+          initial={{
+            title:
+              `${rc.key} ${(byId.get(result.status_id)?.name ?? "failed").toLowerCase()} in ${rc.run_key}: ${rc.title}`.slice(
+                0,
+                500,
+              ),
+            description: result.comment,
+            priority: rc.priority,
+          }}
+          onClose={() => setIssueDialog(null)}
+          onSaved={afterIssue}
+        />
+      )}
+      {issueDialog === "link" && (
+        <LinkIssueModal
+          projectId={projectId}
+          resultId={result.id}
+          exclude={result.issues.map((i) => i.id)}
+          onClose={() => setIssueDialog(null)}
+          onLinked={afterIssue}
+        />
+      )}
     </li>
+  );
+}
+
+function LinkIssueModal({
+  projectId,
+  resultId,
+  exclude,
+  onClose,
+  onLinked,
+}: {
+  projectId: string;
+  resultId: string;
+  exclude: string[];
+  onClose: () => void;
+  onLinked: () => void;
+}) {
+  const issues = useIssues(projectId, {
+    status: ["new", "in_progress", "blocked"],
+  });
+  const [issueId, setIssueId] = useState("");
+  const toast = useToast();
+  const queryClient = useQueryClient();
+  const link = useMutation({
+    mutationFn: () =>
+      api(`/results/${resultId}/issues`, {
+        method: "POST",
+        body: { issue_id: issueId },
+      }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: keys.issues(projectId) });
+      toast("Issue linked");
+      onLinked();
+    },
+  });
+  const choices = (issues.data?.items ?? []).filter(
+    (i) => !exclude.includes(i.id),
+  );
+  return (
+    <Modal
+      open
+      onOpenChange={(o) => !o && onClose()}
+      title="Link an existing issue"
+      description="For example when the same bug breaks several test cases."
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button
+            disabled={!issueId}
+            loading={link.isPending}
+            onClick={() => link.mutate()}
+          >
+            Link issue
+          </Button>
+        </>
+      }
+    >
+      <FormError message={link.error ? errorText(link.error) : null} />
+      {issues.isPending ? (
+        <Spinner />
+      ) : choices.length ? (
+        <Select
+          aria-label="Issue"
+          value={issueId}
+          onChange={(e) => setIssueId(e.target.value)}
+        >
+          <option value="">Choose an open issue…</option>
+          {choices.map((i) => (
+            <option key={i.id} value={i.id}>
+              {i.key} · {i.title}
+            </option>
+          ))}
+        </Select>
+      ) : (
+        <p className="text-sm text-muted">There are no open issues to link.</p>
+      )}
+    </Modal>
   );
 }

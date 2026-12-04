@@ -17,7 +17,7 @@ JOB_MAX_BYTES = 25 * 1024 * 1024
 JOB_MAX_ROWS = 50_000
 FIELDS = (
     "suite", "section", "title", "preconditions", "steps", "expected", "priority", "type", "estimate",
-    "external_id", "automation_id",
+    "external_id", "automation_id", "references",
 )
 CUSTOM_PREFIX = "cf:"  # mapping key for a custom field: "cf:<field id>"
 DEFAULT_SUITE = "Imported"
@@ -36,6 +36,7 @@ _HEADER_HINTS: dict[str, tuple[str, ...]] = {
     "estimate": ("estimate", "estimated", "estimatedtime", "time", "duration", "effort", "minutes"),
     "external_id": ("externalid", "extid", "referenceid"),
     "automation_id": ("automationid", "autoid", "automationkey", "automatedtestid"),
+    "references": ("references", "reference", "refs", "requirements", "requirement", "requirementid", "links"),
 }
 
 _PRIORITY_WORDS = {
@@ -65,6 +66,7 @@ class ParsedCase:
     steps: list[dict[str, str]] = field(default_factory=list)
     external_id: str | None = None
     automation_id: str | None = None
+    references: list[str] = field(default_factory=list)
     custom: dict[str, str] = field(default_factory=dict)  # field id -> raw cell text
 
 
@@ -261,6 +263,10 @@ def build_cases(
                 if len(raw) > 200:
                     errors.append((row_no, f"{_ID_LABELS[id_field]} is longer than 200 characters"))
                 setattr(case, id_field, raw[:200])
+        if raw := cell(row, "references"):
+            case.references = [r.strip() for r in re.split(r"[,;\n]", raw) if r.strip()]
+            if len(case.references) > 50 or any(len(r) > 100 for r in case.references):
+                errors.append((row_no, "References: at most 50, each up to 100 characters"))
         for key in mapping:
             if key.startswith(CUSTOM_PREFIX) and (raw := cell(row, key)):
                 case.custom[key[len(CUSTOM_PREFIX):]] = raw

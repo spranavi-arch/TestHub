@@ -38,6 +38,7 @@ class TestRun(Base):
     name: Mapped[str] = mapped_column(String, nullable=False)
     description: Mapped[str] = mapped_column(String, nullable=False, default="")
     deadline: Mapped[date | None] = mapped_column(Date)
+    plan_id: Mapped[uuid.UUID | None] = _fk("test_plans.id")
     selection_mode: Mapped[str] = mapped_column(String, nullable=False, default="all")
     selection_filter: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
     is_locked: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
