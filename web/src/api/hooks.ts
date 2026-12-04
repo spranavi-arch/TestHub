@@ -7,6 +7,7 @@ import { useMemo } from "react";
 
 import { api } from "./client";
 import type {
+  ApiTokenInfo,
   Activity,
   ExecutionMatrix,
   ProjectDashboard,
@@ -110,6 +111,7 @@ export const keys = {
   notifications: ["me", "notifications"] as const,
   notificationPrefs: ["me", "notification-preferences"] as const,
   recycleBin: ["admin", "recycle-bin"] as const,
+  tokens: ["me", "tokens"] as const,
   projectDashboard: (id: string, days: number) =>
     ["projects", id, "dashboard", days] as const,
   matrix: (id: string, params: Record<string, unknown>) =>
@@ -591,3 +593,9 @@ export function useExecutionMatrix(
     enabled,
   });
 }
+
+export const useTokens = () =>
+  useQuery({
+    queryKey: keys.tokens,
+    queryFn: () => api<ApiTokenInfo[]>("/me/tokens"),
+  });

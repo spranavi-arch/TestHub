@@ -35,6 +35,8 @@ class Settings(BaseSettings):
     cookie_name: str = "testhub_session"
     cookie_secure: bool = False
     session_ttl_seconds: int = 14 * 24 * 3600
+    # Personal API tokens (Phase 3A): requests per minute per token.
+    token_rate_limit_per_minute: int = 600
 
     storage_connection_string: str = AZURITE_CONNECTION_STRING
     storage_container: str = "attachments"

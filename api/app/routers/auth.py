@@ -20,7 +20,7 @@ from app.core.security import (
     set_session_cookie,
     verify_password,
 )
-from app.core.tenancy import AuthContext, get_auth, get_current_user, get_db
+from app.core.tenancy import AuthContext, get_current_user, get_db, require_session
 from app.db import get_system_db
 from app.models import Organization, Project, ProjectMember, Role, User
 from app.schemas.auth import LoginIn, MeOut, MyProject, OrgOut, PasswordChange, ProfileUpdate, SignupIn, UserOut
@@ -154,7 +154,7 @@ async def update_profile(
 async def change_password(
     body: PasswordChange,
     response: Response,
-    auth: AuthContext = Depends(get_auth),
+    auth: AuthContext = Depends(require_session),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> None:

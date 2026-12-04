@@ -38,6 +38,10 @@ export function describeActivity(a: Activity): string {
       return `invited ${str(d.email)} as ${str(d.role)}`;
     case "invite.updated":
       return `changed the invitation for ${str(d.email)}`;
+    case "token.created":
+      return `created ${d.scope === "write" ? "a read-and-write" : "a read-only"} API token "${str(d.name)}"`;
+    case "token.revoked":
+      return `revoked API token "${str(d.name)}"`;
     case "suite.created":
       return `created suite ${str(d.name)}`;
     case "suite.updated":

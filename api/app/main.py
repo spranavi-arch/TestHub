@@ -2,6 +2,7 @@ import logging
 from contextlib import asynccontextmanager
 
 from fastapi import APIRouter, FastAPI, Request
+from fastapi.openapi.utils import get_openapi
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
@@ -31,6 +32,7 @@ from app.routers import (
     roles,
     runs,
     statuses,
+    tokens,
     users,
 )
 
@@ -48,7 +50,22 @@ async def lifespan(_: FastAPI):
     yield
 
 
-app = FastAPI(title=f"{settings.app_name} API", version="0.1.0", lifespan=lifespan)
+API_DESCRIPTION = """The same API the TestHub web app uses.
+
+**Authentication:** create a personal API token in TestHub under **Profile › API tokens**, then click
+**Authorize** and paste it. Requests send it as `Authorization: Bearer <token>`. A token can do only
+what its owner's role allows; a read-only token can only read. Limit: 600 requests a minute per token.
+"""
+
+app = FastAPI(
+    title=f"{settings.app_name} API",
+    version="0.1.0",
+    description=API_DESCRIPTION,
+    lifespan=lifespan,
+    docs_url="/api/docs",
+    redoc_url=None,
+    openapi_url="/api/v1/openapi.json",
+)
 
 app.add_middleware(
     CORSMiddleware,
@@ -103,5 +120,22 @@ api.include_router(comments.router)
 api.include_router(notifications.router)
 api.include_router(admin_data.router)
 api.include_router(project_dashboard.router)
+api.include_router(tokens.router)
 api.add_api_route("/health", health, methods=["GET"], tags=["health"])
 app.include_router(api)
+
+
+def custom_openapi() -> dict:
+    """Adds the Bearer token scheme so the docs page has an Authorize button."""
+    if app.openapi_schema:
+        return app.openapi_schema
+    schema = get_openapi(title=app.title, version=app.version, description=app.description, routes=app.routes)
+    schema.setdefault("components", {})["securitySchemes"] = {
+        "apiToken": {"type": "http", "scheme": "bearer", "description": "A personal API token (thp_...)"}
+    }
+    schema["security"] = [{"apiToken": []}]
+    app.openapi_schema = schema
+    return schema
+
+
+app.openapi = custom_openapi

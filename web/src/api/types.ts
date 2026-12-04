@@ -799,3 +799,21 @@ export interface AuditPage {
   items: AuditEntry[];
   next_before: string | null;
 }
+
+export type TokenScope = "read" | "write";
+
+export interface ApiTokenInfo {
+  id: string;
+  name: string;
+  prefix: string;
+  scope: TokenScope;
+  created_at: string;
+  expires_at: string;
+  last_used_at: string | null;
+  revoked_at: string | null;
+  status: "active" | "expired" | "revoked";
+}
+
+export interface ApiTokenCreated extends ApiTokenInfo {
+  token: string;
+}

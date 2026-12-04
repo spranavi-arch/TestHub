@@ -1,0 +1,275 @@
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { Check, Copy, KeyRound } from "lucide-react";
+import { useState, type FormEvent } from "react";
+
+import { api, errorText } from "../api/client";
+import { keys, useMe, useTokens } from "../api/hooks";
+import type { ApiTokenCreated, ApiTokenInfo, TokenScope } from "../api/types";
+import { Badge } from "../components/ui/Badge";
+import { Button } from "../components/ui/Button";
+import { Field, FormError } from "../components/ui/Field";
+import { Input, Select } from "../components/ui/Input";
+import { Modal } from "../components/ui/Modal";
+import { Table, TD, TH, THead, TR } from "../components/ui/Table";
+import { useToast } from "../components/ui/Toast";
+import { formatDate, timeAgo } from "../lib/format";
+
+/** Profile › API tokens: personal tokens for scripts and for Claude (MCP). */
+export function ApiTokens() {
+  const { data: tokens } = useTokens();
+  const { data: me } = useMe();
+  const [creating, setCreating] = useState(false);
+  const [revoking, setRevoking] = useState<ApiTokenInfo | null>(null);
+  const queryClient = useQueryClient();
+  const toast = useToast();
+  const revoke = useMutation({
+    mutationFn: (id: string) => api(`/me/tokens/${id}`, { method: "DELETE" }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: keys.tokens });
+      toast(`Token "${revoking?.name}" revoked`);
+      setRevoking(null);
+    },
+    onError: (e) => toast(errorText(e), "error"),
+  });
+  const tz = me?.user.timezone;
+
+  return (
+    <div className="space-y-4">
+      <p className="text-sm text-muted">
+        A token lets a script or Claude use TestHub as you. It can do only what
+        your role allows, and a read-only token can only read. See the{" "}
+        <a
+          href="/api/docs"
+          target="_blank"
+          rel="noreferrer"
+          className="font-medium text-brand hover:underline"
+        >
+          API documentation
+        </a>
+        .
+      </p>
+      {tokens && tokens.length > 0 ? (
+        <Table>
+          <THead>
+            <tr>
+              <TH>Name</TH>
+              <TH>Access</TH>
+              <TH>Last used</TH>
+              <TH>Expires</TH>
+              <TH className="w-24" />
+            </tr>
+          </THead>
+          <tbody>
+            {tokens.map((t) => (
+              <TR key={t.id}>
+                <TD>
+                  <p className="font-medium">{t.name}</p>
+                  <p className="font-mono text-xs text-muted">{t.prefix}…</p>
+                </TD>
+                <TD>
+                  <Badge tone={t.scope === "write" ? "brand" : "neutral"}>
+                    {t.scope === "write" ? "Read and write" : "Read only"}
+                  </Badge>
+                </TD>
+                <TD className="text-sm text-muted">
+                  {t.last_used_at ? timeAgo(t.last_used_at) : "Never"}
+                </TD>
+                <TD className="text-sm">
+                  {t.status === "active" ? (
+                    formatDate(t.expires_at, tz)
+                  ) : (
+                    <Badge tone="danger">
+                      {t.status === "revoked" ? "Revoked" : "Expired"}
+                    </Badge>
+                  )}
+                </TD>
+                <TD className="text-right">
+                  {t.status === "active" && (
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => setRevoking(t)}
+                    >
+                      Revoke
+                    </Button>
+                  )}
+                </TD>
+              </TR>
+            ))}
+          </tbody>
+        </Table>
+      ) : (
+        <p className="text-sm text-muted">You have no API tokens.</p>
+      )}
+      <Button variant="secondary" onClick={() => setCreating(true)}>
+        <KeyRound className="size-4" /> New token
+      </Button>
+
+      <NewTokenModal open={creating} onOpenChange={setCreating} />
+      <Modal
+        open={!!revoking}
+        onOpenChange={(o) => !o && setRevoking(null)}
+        title={`Revoke "${revoking?.name}"?`}
+        description="Anything using this token stops working straight away. This can't be undone."
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setRevoking(null)}>
+              Cancel
+            </Button>
+            <Button
+              variant="danger"
+              loading={revoke.isPending}
+              onClick={() => revoking && revoke.mutate(revoking.id)}
+            >
+              Revoke token
+            </Button>
+          </>
+        }
+      >
+        <span />
+      </Modal>
+    </div>
+  );
+}
+
+function NewTokenModal({
+  open,
+  onOpenChange,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
+  const [name, setName] = useState("");
+  const [scope, setScope] = useState<TokenScope>("read");
+  const [days, setDays] = useState(90);
+  const [created, setCreated] = useState<ApiTokenCreated | null>(null);
+  const [copied, setCopied] = useState(false);
+  const queryClient = useQueryClient();
+  const create = useMutation({
+    mutationFn: () =>
+      api<ApiTokenCreated>("/me/tokens", {
+        method: "POST",
+        body: { name: name.trim(), scope, expires_in_days: days },
+      }),
+    onSuccess: (t) => {
+      setCreated(t);
+      queryClient.invalidateQueries({ queryKey: keys.tokens });
+    },
+  });
+
+  const close = (o: boolean) => {
+    if (!o) {
+      setName("");
+      setScope("read");
+      setDays(90);
+      setCreated(null);
+      setCopied(false);
+      create.reset();
+    }
+    onOpenChange(o);
+  };
+
+  async function copy() {
+    if (!created) return;
+    await navigator.clipboard.writeText(created.token);
+    setCopied(true);
+  }
+
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    if (name.trim()) create.mutate();
+  }
+
+  return (
+    <Modal
+      open={open}
+      onOpenChange={close}
+      title={created ? "Copy your new token" : "New API token"}
+      description={
+        created
+          ? "You won't see this token again. Store it somewhere safe, such as a password manager."
+          : "Give it a name you'll recognise, like the laptop or tool that uses it."
+      }
+      footer={
+        created ? (
+          <Button onClick={() => close(false)}>Done</Button>
+        ) : (
+          <>
+            <Button variant="secondary" onClick={() => close(false)}>
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              form="new-token"
+              loading={create.isPending}
+              disabled={!name.trim()}
+            >
+              Create token
+            </Button>
+          </>
+        )
+      }
+    >
+      {created ? (
+        <div className="space-y-3">
+          <div className="flex items-center gap-2">
+            <Input
+              readOnly
+              aria-label="New token"
+              value={created.token}
+              className="font-mono text-xs"
+              onFocus={(e) => e.target.select()}
+            />
+            <Button variant="secondary" onClick={() => void copy()}>
+              {copied ? (
+                <Check className="size-4" />
+              ) : (
+                <Copy className="size-4" />
+              )}
+              {copied ? "Copied" : "Copy"}
+            </Button>
+          </div>
+          <p className="text-xs text-muted">
+            {created.scope === "write" ? "Read and write" : "Read only"},
+            expires in {days} days.
+          </p>
+        </div>
+      ) : (
+        <form id="new-token" onSubmit={submit} className="space-y-4">
+          <Field label="Name" htmlFor="token-name">
+            <Input
+              id="token-name"
+              autoFocus
+              maxLength={100}
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="Claude on my laptop"
+            />
+          </Field>
+          <Field label="Access" htmlFor="token-scope">
+            <Select
+              id="token-scope"
+              value={scope}
+              onChange={(e) => setScope(e.target.value as TokenScope)}
+            >
+              <option value="read">Read only</option>
+              <option value="write">Read and write</option>
+            </Select>
+          </Field>
+          <Field label="Expires after" htmlFor="token-days">
+            <Select
+              id="token-days"
+              value={days}
+              onChange={(e) => setDays(Number(e.target.value))}
+            >
+              <option value={30}>30 days</option>
+              <option value={90}>90 days</option>
+              <option value={365}>1 year</option>
+            </Select>
+          </Field>
+          <FormError message={create.error ? errorText(create.error) : null} />
+        </form>
+      )}
+    </Modal>
+  );
+}

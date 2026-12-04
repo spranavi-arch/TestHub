@@ -9,6 +9,7 @@ import { Field, FormError } from "../components/ui/Field";
 import { Checkbox, Input, Select } from "../components/ui/Input";
 import { useToast } from "../components/ui/Toast";
 import { applyTheme } from "../lib/theme";
+import { ApiTokens } from "./ApiTokens";
 import { PageHeader } from "./PageHeader";
 
 function Section({
@@ -221,6 +222,9 @@ export function Profile() {
       </Section>
       <Section title="Email notifications">
         <EmailPreferences />
+      </Section>
+      <Section title="API tokens">
+        <ApiTokens />
       </Section>
     </div>
   );
