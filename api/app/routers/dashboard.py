@@ -16,14 +16,20 @@ from app.core.cases import case_key
 from app.core.permissions import effective_permissions
 from app.core.runs import run_key, statuses_by_id
 from app.core.tenancy import get_current_user, get_db
-from app.models import Project, Result, RunCase, TestCase, TestCaseVersion, TestRun, User
+from app.core.tracking import plan_key
+from app.models import Project, Result, RunCase, Section, TestCase, TestCaseVersion, TestPlan, TestRun, TestSuite, User
+from app.routers.project_dashboard import failure_rates
 from app.routers.runs import _summary, load_run
 from app.schemas.dashboard import (
     BurndownPoint,
     MyQueueItem,
     MyRun,
     MyWorkOut,
+    RecentResult,
     RunDashboard,
+    RunDetails,
+    SectionBreakdown,
+    StatusCount,
     WorkloadRow,
 )
 
@@ -119,7 +125,95 @@ async def run_dashboard(
         total_estimate_minutes=sum(w["estimate"] for w in per.values()),
         total_time_spent_minutes=total_time,
         can_see_everyones_time=see_everyone,
+        **await _run_extras(db, run, access, statuses),
     )
+
+
+async def _run_extras(db: AsyncSession, run: TestRun, access, statuses) -> dict:
+    """Status tiles, breakdown by section, failure rate per suite, recent results and details (2D)."""
+    order = {sid: s.position for sid, s in statuses.items()}
+    keys = {sid: s.system_key for sid, s in statuses.items()}
+    pkey = access.project.key
+    cases = (
+        await db.execute(
+            select(RunCase.status_id, Section.id, Section.name, TestSuite.id, TestSuite.name, Section.position, TestSuite.position)
+            .join(TestCase, TestCase.id == RunCase.case_id)
+            .join(Section, Section.id == TestCase.section_id)
+            .join(TestSuite, TestSuite.id == Section.suite_id)
+            .where(RunCase.run_id == run.id)
+        )
+    ).all()
+
+    def counts(d: dict) -> list[StatusCount]:
+        return [StatusCount(status_id=sid, count=n) for sid, n in sorted(d.items(), key=lambda x: order.get(x[0], 99)) if n]
+
+    totals: dict = defaultdict(int)
+    sections: dict = {}
+    for status_id, sec_id, sec_name, _suite_id, suite_name, sec_pos, suite_pos in cases:
+        totals[status_id] += 1
+        entry = sections.setdefault(sec_id, {"suite": suite_name, "name": sec_name, "pos": (suite_pos, sec_pos), "c": defaultdict(int)})
+        entry["c"][status_id] += 1
+    breakdown = [
+        SectionBreakdown(
+            section_id=sid, suite_name=e["suite"], section_name=e["name"], total=sum(e["c"].values()), counts=counts(e["c"])
+        )
+        for sid, e in sorted(sections.items(), key=lambda x: (x[1]["pos"], x[1]["name"].lower()))
+    ]
+    # Failure rate per suite: failed cases among cases that have a result (current status not Untested).
+    failures = failure_rates(
+        (suite_id, suite_name, keys.get(status_id))
+        for status_id, _s, _n, suite_id, suite_name, _p, _q in cases
+        if keys.get(status_id) != "untested"
+    )
+
+    recent = (
+        await db.execute(
+            select(Result.id, Result.run_case_id, Result.status_id, Result.created_at, User.name, TestCase.number, TestCaseVersion.title)
+            .join(RunCase, RunCase.id == Result.run_case_id)
+            .join(TestCase, TestCase.id == RunCase.case_id)
+            .join(TestCaseVersion, TestCaseVersion.id == RunCase.case_version_id)
+            .outerjoin(User, User.id == Result.created_by)
+            .where(RunCase.run_id == run.id)
+            .order_by(Result.created_at.desc())
+            .limit(30)
+        )
+    ).all()
+
+    plan = await db.get(TestPlan, run.plan_id) if run.plan_id else None
+    people = dict(
+        (await db.execute(select(User.id, User.name).where(User.id.in_([u for u in (run.created_by, run.locked_by) if u])))).all()
+    )
+    f = run.selection_filter or {}
+    if run.selection_mode == "all":
+        selection = "Every test case in the project when the run was created"
+    elif run.selection_mode == "manual":
+        selection = "Test cases chosen one by one"
+    else:
+        parts = [
+            f"{len(f.get(k) or [])} {label}{'' if len(f.get(k) or []) == 1 else 's'}"
+            for k, label in (("suite_ids", "suite"), ("section_ids", "section"), ("type_ids", "type"))
+            if f.get(k)
+        ]
+        if f.get("priorities"):
+            parts.append("priority " + ", ".join(f["priorities"]))
+        selection = "By filter: " + ("; ".join(parts) if parts else "everything")
+    return {
+        "status_counts": counts(totals),
+        "breakdown_by_section": breakdown,
+        "failure_by_suite": failures,
+        "recent_results": [
+            RecentResult(id=rid, run_case_id=rc_id, case_key=case_key(pkey, number), title=title, status_id=st, by_name=name, at=at)
+            for rid, rc_id, st, at, name, number, title in recent
+        ],
+        "details": RunDetails(
+            description=run.description, created_by_name=people.get(run.created_by), created_at=run.created_at,
+            plan_id=plan.id if plan and plan.deleted_at is None else None,
+            plan_name=plan.name if plan and plan.deleted_at is None else None,
+            plan_key=plan_key(pkey, plan.number) if plan and plan.deleted_at is None else None,
+            selection_mode=run.selection_mode, selection_summary=selection, is_locked=run.is_locked,
+            locked_by_name=people.get(run.locked_by), locked_at=run.locked_at,
+        ),
+    }
 
 
 @router.get("/me/work", response_model=MyWorkOut)

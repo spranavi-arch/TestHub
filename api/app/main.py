@@ -24,6 +24,7 @@ from app.routers import (
     notifications,
     onboarding,
     plans,
+    project_dashboard,
     projects,
     repository,
     requirements,
@@ -101,5 +102,6 @@ api.include_router(requirements.router)
 api.include_router(comments.router)
 api.include_router(notifications.router)
 api.include_router(admin_data.router)
+api.include_router(project_dashboard.router)
 api.add_api_route("/health", health, methods=["GET"], tags=["health"])
 app.include_router(api)

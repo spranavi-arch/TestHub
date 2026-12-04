@@ -1,5 +1,6 @@
 import { EyeOff } from "lucide-react";
 import { useState } from "react";
+import { Link } from "react-router";
 import {
   CartesianGrid,
   Legend,
@@ -13,19 +14,43 @@ import {
   type TooltipProps,
 } from "recharts";
 
-import { useRunDashboard, useStatusMap } from "../../api/hooks";
-import type { BurndownPoint, RunDashboard } from "../../api/types";
+import { useMe, useRunDashboard, useStatusMap } from "../../api/hooks";
+import type {
+  BurndownPoint,
+  ResultStatus,
+  RunDashboard,
+} from "../../api/types";
+import {
+  BarList,
+  Card,
+  ChartCard,
+  StackedStatusBar,
+  Stat,
+  shortDay,
+} from "../../components/charts";
 import { PageSpinner } from "../../components/ui/Spinner";
 import { Table, TD, TH, THead, TR } from "../../components/ui/Table";
-import { formatDay, formatMinutes } from "../../lib/format";
-import { StatusBar, StatusCounts } from "./Status";
+import {
+  formatDateTime,
+  formatDay,
+  formatMinutes,
+  timeAgo,
+} from "../../lib/format";
+import { StatusPill } from "./Status";
 
 const HIDDEN_TIME = "Hidden: seeing other people's time needs Dashboard › View";
 
-/** Run dashboard: progress, burndown and workload per tester. */
-export function RunDashboardView({ runId }: { runId: string }) {
+/** Run dashboard: progress, status tiles, burndown, breakdowns and workload. */
+export function RunDashboardView({
+  runId,
+  onStatus,
+}: {
+  runId: string;
+  /** Open the Cases tab filtered to this status. */
+  onStatus?: (statusId: string) => void;
+}) {
   const { data, isPending, error } = useRunDashboard(runId);
-  const { byId } = useStatusMap();
+  const { byId, list } = useStatusMap();
   if (isPending) return <PageSpinner />;
   if (error || !data) {
     return (
@@ -35,6 +60,7 @@ export function RunDashboardView({ runId }: { runId: string }) {
     );
   }
   const { run } = data;
+  const count = new Map(data.status_counts.map((c) => [c.status_id, c.count]));
   return (
     <div className="space-y-5 p-5">
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -64,68 +90,300 @@ export function RunDashboardView({ runId }: { runId: string }) {
         </Stat>
       </div>
 
-      <Card title="Status">
-        <StatusBar run={run} byId={byId} className="h-3" />
-        <div className="mt-3">
-          <StatusCounts run={run} byId={byId} />
+      <Card
+        title="Status"
+        subtitle={
+          onStatus
+            ? "Current status of each case. Select a status to see its cases."
+            : "Current status of each case."
+        }
+      >
+        <StackedStatusBar
+          counts={data.status_counts}
+          byId={byId}
+          className="h-3"
+        />
+        <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
+          {list.map((s) => (
+            <Stat
+              key={s.id}
+              label={s.name}
+              swatch={s.color}
+              value={String(count.get(s.id) ?? 0)}
+              onClick={onStatus && (() => onStatus(s.id))}
+            >
+              {run.total
+                ? `${Math.round((100 * (count.get(s.id) ?? 0)) / run.total)}% of cases`
+                : "no cases"}
+            </Stat>
+          ))}
         </div>
       </Card>
 
       <Burndown data={data} />
-      <Workload data={data} />
-    </div>
-  );
-}
 
-function Stat({
-  label,
-  value,
-  children,
-}: {
-  label: string;
-  value: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <div className="rounded-lg border border-border bg-surface p-4">
-      <p className="text-xs font-medium text-muted">{label}</p>
-      <p className="mt-1 text-2xl font-semibold">{value}</p>
-      <p className="mt-0.5 text-xs text-muted">{children}</p>
-    </div>
-  );
-}
-
-function Card({
-  title,
-  subtitle,
-  action,
-  children,
-}: {
-  title: string;
-  subtitle?: string;
-  action?: React.ReactNode;
-  children: React.ReactNode;
-}) {
-  return (
-    <section className="rounded-lg border border-border bg-surface p-4">
-      <div className="mb-3 flex items-start gap-3">
-        <div className="mr-auto">
-          <h2 className="text-sm font-semibold">{title}</h2>
-          {subtitle && <p className="text-xs text-muted">{subtitle}</p>}
-        </div>
-        {action}
+      <div className="grid gap-5 lg:grid-cols-2">
+        <SectionBreakdownCard data={data} byId={byId} list={list} />
+        <ChartCard
+          title="Failure rate by suite"
+          subtitle="Share of tested cases whose current status is Failed."
+          empty={!data.failure_by_suite.length && "No case has a result yet."}
+          chart={
+            <BarList
+              max={100}
+              format={(v) => `${v}%`}
+              rows={data.failure_by_suite.map((f) => ({
+                key: f.suite_id,
+                label: f.suite_name,
+                value: f.rate,
+                note: `${f.failed} of ${f.total}`,
+              }))}
+            />
+          }
+          table={
+            <Table>
+              <THead>
+                <tr>
+                  <TH>Suite</TH>
+                  <TH className="text-right">Failed</TH>
+                  <TH className="text-right">Tested</TH>
+                  <TH className="text-right">Rate</TH>
+                </tr>
+              </THead>
+              <tbody>
+                {data.failure_by_suite.map((f) => (
+                  <TR key={f.suite_id}>
+                    <TD className="py-1.5">{f.suite_name}</TD>
+                    <TD className="py-1.5 text-right tabular-nums">
+                      {f.failed}
+                    </TD>
+                    <TD className="py-1.5 text-right tabular-nums">
+                      {f.total}
+                    </TD>
+                    <TD className="py-1.5 text-right tabular-nums">
+                      {f.rate}%
+                    </TD>
+                  </TR>
+                ))}
+              </tbody>
+            </Table>
+          }
+        />
       </div>
-      {children}
-    </section>
+
+      <Workload data={data} />
+      <RecentResults data={data} byId={byId} />
+    </div>
   );
 }
 
-function shortDay(day: string) {
-  const [y, m, d] = day.split("-").map(Number);
-  return new Intl.DateTimeFormat(undefined, {
-    month: "short",
-    day: "numeric",
-  }).format(new Date(y, m - 1, d));
+function SectionBreakdownCard({
+  data,
+  byId,
+  list,
+}: {
+  data: RunDashboard;
+  byId: Map<string, ResultStatus>;
+  list: ResultStatus[];
+}) {
+  const rows = data.breakdown_by_section;
+  const used = list.filter((s) =>
+    rows.some((r) => r.counts.some((c) => c.status_id === s.id)),
+  );
+  return (
+    <ChartCard
+      title="Breakdown by section"
+      subtitle="Status of the cases in each section."
+      empty={!rows.length && "This run has no test cases."}
+      chart={
+        <ul className="max-h-72 space-y-2.5 overflow-y-auto">
+          {rows.map((r) => (
+            <li
+              key={r.section_id}
+              className="grid grid-cols-[minmax(6rem,14rem)_1fr_auto] items-center gap-3 text-sm"
+            >
+              <span
+                className="truncate"
+                title={`${r.suite_name} › ${r.section_name}`}
+              >
+                <span className="text-muted">{r.suite_name} › </span>
+                {r.section_name}
+              </span>
+              <StackedStatusBar counts={r.counts} byId={byId} />
+              <span className="text-right text-xs tabular-nums">{r.total}</span>
+            </li>
+          ))}
+        </ul>
+      }
+      table={
+        <Table>
+          <THead>
+            <tr>
+              <TH>Section</TH>
+              {used.map((s) => (
+                <TH key={s.id} className="text-right">
+                  {s.name}
+                </TH>
+              ))}
+              <TH className="text-right">Total</TH>
+            </tr>
+          </THead>
+          <tbody>
+            {rows.map((r) => {
+              const n = new Map(r.counts.map((c) => [c.status_id, c.count]));
+              return (
+                <TR key={r.section_id}>
+                  <TD className="py-1.5">
+                    <span className="text-muted">{r.suite_name} › </span>
+                    {r.section_name}
+                  </TD>
+                  {used.map((s) => (
+                    <TD key={s.id} className="py-1.5 text-right tabular-nums">
+                      {n.get(s.id) ?? 0}
+                    </TD>
+                  ))}
+                  <TD className="py-1.5 text-right font-medium tabular-nums">
+                    {r.total}
+                  </TD>
+                </TR>
+              );
+            })}
+          </tbody>
+        </Table>
+      }
+    />
+  );
+}
+
+function RecentResults({
+  data,
+  byId,
+}: {
+  data: RunDashboard;
+  byId: Map<string, ResultStatus>;
+}) {
+  const { data: me } = useMe();
+  const rows = data.recent_results;
+  return (
+    <Card title="Recent results" subtitle="The latest 30 results in this run.">
+      {!rows.length ? (
+        <p className="text-sm text-muted">No results yet.</p>
+      ) : (
+        <Table>
+          <THead>
+            <tr>
+              <TH>Case</TH>
+              <TH>Status</TH>
+              <TH>By</TH>
+              <TH className="text-right">When</TH>
+            </tr>
+          </THead>
+          <tbody>
+            {rows.map((r) => (
+              <TR key={r.id}>
+                <TD className="py-1.5">
+                  <span className="mr-2 text-xs text-muted">{r.case_key}</span>
+                  {r.title}
+                </TD>
+                <TD className="py-1.5">
+                  <StatusPill status={byId.get(r.status_id)} />
+                </TD>
+                <TD className="py-1.5">{r.by_name ?? "—"}</TD>
+                <TD
+                  className="py-1.5 text-right text-xs whitespace-nowrap text-muted"
+                  title={formatDateTime(r.at, me?.user.timezone)}
+                >
+                  {timeAgo(r.at)}
+                </TD>
+              </TR>
+            ))}
+          </tbody>
+        </Table>
+      )}
+    </Card>
+  );
+}
+
+/** The run's Details tab: who made it, its plan, how cases were chosen, lock state. */
+export function RunDetailsView({
+  projectId,
+  runId,
+}: {
+  projectId: string;
+  runId: string;
+}) {
+  const { data, isPending } = useRunDashboard(runId);
+  const { data: me } = useMe();
+  if (isPending) return <PageSpinner />;
+  const d = data?.details;
+  if (!d) {
+    return (
+      <p className="p-8 text-center text-sm text-muted">
+        The details couldn't be loaded.
+      </p>
+    );
+  }
+  const tz = me?.user.timezone;
+  const row = (label: string, value: React.ReactNode) => (
+    <div className="grid grid-cols-[10rem_1fr] gap-4 border-b border-border py-3 text-sm last:border-0">
+      <dt className="text-muted">{label}</dt>
+      <dd className="min-w-0">{value}</dd>
+    </div>
+  );
+  return (
+    <div className="max-w-3xl p-5">
+      <Card title="Details">
+        <dl>
+          {row(
+            "Description",
+            d.description ? (
+              <span className="whitespace-pre-line">{d.description}</span>
+            ) : (
+              <span className="text-muted">None</span>
+            ),
+          )}
+          {row(
+            "Test plan",
+            d.plan_id ? (
+              <Link
+                to={`/projects/${projectId}/plans/${d.plan_id}`}
+                className="text-brand hover:underline"
+              >
+                <span className="mr-1.5 text-muted">{d.plan_key}</span>
+                {d.plan_name}
+              </Link>
+            ) : (
+              <span className="text-muted">Not part of a plan</span>
+            ),
+          )}
+          {row("Cases chosen", d.selection_summary)}
+          {row(
+            "Created",
+            <>
+              {formatDateTime(d.created_at, tz)}
+              {d.created_by_name && (
+                <span className="text-muted"> by {d.created_by_name}</span>
+              )}
+            </>,
+          )}
+          {row(
+            "Locked",
+            d.is_locked ? (
+              <>
+                Yes
+                {d.locked_at && `, ${formatDateTime(d.locked_at, tz)}`}
+                {d.locked_by_name && (
+                  <span className="text-muted"> by {d.locked_by_name}</span>
+                )}
+              </>
+            ) : (
+              "No"
+            ),
+          )}
+        </dl>
+      </Card>
+    </div>
+  );
 }
 
 function Burndown({ data }: { data: RunDashboard }) {

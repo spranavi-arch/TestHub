@@ -21,9 +21,10 @@ import {
   useMe,
   useRun,
   useRunCases,
+  useRunDashboard,
   useStatusMap,
 } from "../../api/hooks";
-import type { Run } from "../../api/types";
+import type { Run, SectionBreakdown } from "../../api/types";
 import { Comments } from "../../components/Comments";
 import { Button } from "../../components/ui/Button";
 import { EmptyState } from "../../components/ui/EmptyState";
@@ -41,7 +42,7 @@ import { useToast } from "../../components/ui/Toast";
 import { formatDay } from "../../lib/format";
 import { can } from "../../lib/perms";
 import { RunCasePanel } from "./RunCasePanel";
-import { RunDashboardView } from "./RunDashboard";
+import { RunDashboardView, RunDetailsView } from "./RunDashboard";
 import { RunWizard, type WizardMode } from "./RunWizard";
 import { StatusBar, StatusCounts, StatusPill } from "./Status";
 
@@ -55,10 +56,31 @@ export function RunPage() {
   const openId = params.get("case");
   const tabParam = params.get("tab");
   const tab =
-    tabParam === "dashboard" || tabParam === "comments" ? tabParam : "cases";
-  const [statusFilter, setStatusFilter] = useState("");
-  const [assigneeFilter, setAssigneeFilter] = useState("");
-  const [mine, setMine] = useState(params.get("mine") === "1");
+    tabParam === "dashboard" ||
+    tabParam === "comments" ||
+    tabParam === "details"
+      ? tabParam
+      : "cases";
+  // Filters live in the URL so dashboard tiles and links can open a filtered list.
+  const statusFilter = params.get("status") ?? "";
+  const assigneeFilter = params.get("assignee") ?? "";
+  const sectionFilter = params.get("section") ?? "";
+  const mine = params.get("mine") === "1";
+  const setFilter = (key: string, value: string) =>
+    setParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        if (value) next.set(key, value);
+        else next.delete(key);
+        return next;
+      },
+      { replace: true },
+    );
+  const setStatusFilter = (v: string) => setFilter("status", v);
+  const setAssigneeFilter = (v: string) => setFilter("assignee", v);
+  const setSectionFilter = (v: string) => setFilter("section", v);
+  const setMine = (v: boolean) => setFilter("mine", v ? "1" : "");
+  const dashboard = useRunDashboard(runId);
   const [search, setSearch] = useState("");
   const [q, setQ] = useState("");
   const [checked, setChecked] = useState<Set<string>>(new Set());
@@ -76,6 +98,7 @@ export function RunPage() {
   const cases = useRunCases(runId, {
     status_id: statusFilter ? [statusFilter] : undefined,
     assignee_id: assigneeFilter || undefined,
+    section_id: sectionFilter ? [sectionFilter] : undefined,
     mine,
     q: q || undefined,
   });
@@ -136,11 +159,20 @@ export function RunPage() {
       },
       { replace: true },
     );
-  const setTab = (t: "cases" | "dashboard" | "comments") =>
+  const setTab = (
+    t: "cases" | "dashboard" | "details" | "comments",
+    status?: string,
+  ) =>
     setParams(
       (prev) => {
         const next = new URLSearchParams(prev);
         next.delete("case");
+        if (status !== undefined) {
+          // A dashboard tile: show just that status.
+          for (const k of ["status", "assignee", "section", "mine"])
+            next.delete(k);
+          if (status) next.set("status", status);
+        }
         if (t !== "cases") next.set("tab", t);
         else next.delete("tab");
         return next;
@@ -266,7 +298,7 @@ export function RunPage() {
           aria-label="Run views"
           className="flex gap-1 border-b border-border bg-surface px-5"
         >
-          {(["cases", "dashboard", "comments"] as const).map((t) => (
+          {(["cases", "dashboard", "details", "comments"] as const).map((t) => (
             <button
               key={t}
               type="button"
@@ -287,7 +319,14 @@ export function RunPage() {
 
         {tab === "dashboard" ? (
           <div className="min-h-0 flex-1 overflow-y-auto bg-bg">
-            <RunDashboardView runId={runId} />
+            <RunDashboardView
+              runId={runId}
+              onStatus={(statusId) => setTab("cases", statusId)}
+            />
+          </div>
+        ) : tab === "details" ? (
+          <div className="min-h-0 flex-1 overflow-y-auto bg-bg">
+            <RunDetailsView projectId={projectId} runId={runId} />
           </div>
         ) : tab === "comments" ? (
           <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
@@ -321,6 +360,27 @@ export function RunPage() {
                       {s.name}
                     </option>
                   ))}
+                </Select>
+              </div>
+              <div className="w-52">
+                <Select
+                  aria-label="Filter by section"
+                  className="h-9"
+                  value={sectionFilter}
+                  onChange={(e) => setSectionFilter(e.target.value)}
+                >
+                  <option value="">Any section</option>
+                  {sectionGroups(dashboard.data?.breakdown_by_section).map(
+                    ([suite, sections]) => (
+                      <optgroup key={suite} label={suite}>
+                        {sections.map((s) => (
+                          <option key={s.section_id} value={s.section_id}>
+                            {s.section_name} ({s.total})
+                          </option>
+                        ))}
+                      </optgroup>
+                    ),
+                  )}
                 </Select>
               </div>
               {!needToKnow && (
@@ -663,4 +723,15 @@ function BulkBar({
       </button>
     </div>
   );
+}
+
+/** Sections in this run, grouped by suite (in the dashboard's order). */
+function sectionGroups(rows: SectionBreakdown[] | undefined) {
+  const groups = new Map<string, SectionBreakdown[]>();
+  for (const r of rows ?? []) {
+    const list = groups.get(r.suite_name) ?? [];
+    list.push(r);
+    groups.set(r.suite_name, list);
+  }
+  return [...groups.entries()];
 }

@@ -24,6 +24,8 @@ ROUTES = [
     ("POST", "/projects/{pid}/issues", "issue.edit", {"title": "Save button does nothing"}, 201),
     ("GET", "/projects/{pid}/requirements", "requirement.view", None, 200),
     ("POST", "/projects/{pid}/requirements", "requirement.edit", {"name": "Users can log in"}, 201),
+    ("GET", "/projects/{pid}/dashboard", "dashboard.view", None, 200),
+    ("GET", "/projects/{pid}/dashboard/matrix", "dashboard.view", None, 200),
 ]
 ACTORS = ["admin", "Lead", "Tester", "outsider"]
 

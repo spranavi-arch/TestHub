@@ -133,13 +133,24 @@ Use two browsers: an admin, and a Tester on the same project.
 4. **Version compare**: a case's **History** tab, tick two versions, **Compare**. Only changed fields are shown, with words removed and added marked.
 5. **Admin › Recycle bin**: delete a section, then **Restore** it; its cases come back. A case or section can't come back while its parent is still deleted (it says which to restore first). An External ID taken in the meantime is refused. **Delete for good** is refused for test cases used in a run: the run keeps them.
 6. **Admin › Audit log**: filter by person, action, project and dates; **Load more**; **Export CSV**.
-7. **Overview › Activity**: filter by person, kind of item and dates.
+7. **Dashboard › Activity**: filter by person, kind of item and dates.
+
+## Phase 2D: manual check (dashboards)
+
+Use an admin and a Tester on the same project, with a couple of runs that have results (one Failed).
+
+1. **Dashboard** (the project's first sidebar item, formerly Overview): tiles for test cases, active runs (not locked), % complete, results and % passed in the range, open issues. Switch **7 / 30 / 90 days**; the result numbers change.
+2. Charts: results per day by status, status of active runs, failure rate by suite, work distribution, planned vs actual time. Hover for exact numbers; **Show as table** on each shows the same data as a table.
+3. **Execution matrix**: each case's current status in the last 10 runs, cases with a failure first. Filter by suite, or tick **Only cases with a failure**. A dashed cell means the case isn't in that run. At most 200 cases are shown; filter by suite to see the rest.
+4. As the Tester (no Dashboard › View): the same page shows **My open work here** (runs with your unfinished cases, opening with *Assigned to me*, and issues assigned to you), the members and the activity.
+5. A run's **Dashboard** tab: click a status tile (for example **Failed**) to open the Cases tab filtered to it. Also: breakdown by section, failure rate by suite, recent results. The run dashboard stays open to anyone who can see the run; other people's time stays hidden without Dashboard › View.
+6. A run's **Details** tab: description, test plan (a link), how cases were chosen, who created it, lock state.
+7. The run's Cases tab has a **Section** filter (grouped by suite). Status, assignee, section and *Assigned to me* filters are in the URL, so a filtered list can be shared as a link.
 
 ## Not built yet
 
 | Item | Comes in |
 |---|---|
-| Project and run dashboards (2D) | Phase 2 |
 | Global search | Later |
 | API tokens and `cli/` for automation results | Phase 3 |
 | SSO, Bicep files in `infra/` | Phase 4 / when an Azure account exists |

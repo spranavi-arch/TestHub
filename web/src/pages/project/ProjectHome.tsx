@@ -1,42 +1,22 @@
-import { Activity as ActivityIcon, Settings, Users } from "lucide-react";
+import { Settings, Users } from "lucide-react";
 import { useState } from "react";
 import { useParams } from "react-router";
 
 import { ApiError, errorText } from "../../api/client";
-import { useMe, useMembers, useProject } from "../../api/hooks";
-import { Avatar, Badge } from "../../components/ui/Badge";
+import { useMe, useProject } from "../../api/hooks";
+import { Badge } from "../../components/ui/Badge";
 import { Button } from "../../components/ui/Button";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { FormError } from "../../components/ui/Field";
 import { PageSpinner } from "../../components/ui/Spinner";
 import { PageHeader } from "../PageHeader";
-import { ActivityFeed } from "./ActivityFeed";
+import { ProjectDashboardView } from "./Dashboard";
 import { ProjectSettingsDrawer } from "./ProjectSettingsDrawer";
-
-function Card({
-  title,
-  icon: Icon,
-  children,
-}: {
-  title: string;
-  icon: typeof Users;
-  children: React.ReactNode;
-}) {
-  return (
-    <section className="rounded-lg border border-border bg-surface">
-      <h2 className="flex items-center gap-2 border-b border-border px-5 py-3 text-sm font-semibold">
-        <Icon className="size-4 text-muted" /> {title}
-      </h2>
-      <div className="p-5">{children}</div>
-    </section>
-  );
-}
 
 export function ProjectHome() {
   const { projectId = "" } = useParams();
   const { data: me } = useMe();
   const project = useProject(projectId);
-  const members = useMembers(projectId);
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   if (project.isPending) return <PageSpinner />;
@@ -54,7 +34,6 @@ export function ProjectHome() {
 
   const p = project.data;
   const canEdit = p.my_permissions.includes("project.edit");
-  const tz = me?.user.timezone;
 
   return (
     <div className="mx-auto max-w-6xl">
@@ -78,42 +57,7 @@ export function ProjectHome() {
         }
       />
 
-      <div className="grid gap-6 lg:grid-cols-[1fr_2fr]">
-        <Card title={`Members (${members.data?.length ?? 0})`} icon={Users}>
-          {members.isPending ? (
-            <PageSpinner />
-          ) : members.data?.length ? (
-            <ul className="space-y-3">
-              {members.data.map((m) => (
-                <li key={m.user_id} className="flex items-center gap-3">
-                  <Avatar initials={m.initials} />
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-medium">
-                      {m.name}{" "}
-                      {!m.is_active && (
-                        <span className="text-xs text-muted">
-                          (deactivated)
-                        </span>
-                      )}
-                    </p>
-                    <p className="truncate text-xs text-muted">{m.email}</p>
-                  </div>
-                  <Badge tone="brand">{m.role_name}</Badge>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="text-sm text-muted">
-              No members yet. {canEdit ? "Add people in Project settings." : ""}{" "}
-              Administrators can always open this project.
-            </p>
-          )}
-        </Card>
-
-        <Card title="Activity" icon={ActivityIcon}>
-          <ActivityFeed projectId={projectId} timeZone={tz} />
-        </Card>
-      </div>
+      <ProjectDashboardView projectId={projectId} me={me} />
 
       {canEdit && (
         <ProjectSettingsDrawer

@@ -386,6 +386,99 @@ export interface RunDashboard {
   total_estimate_minutes: number;
   total_time_spent_minutes: number | null;
   can_see_everyones_time: boolean;
+  status_counts: StatusCount[];
+  breakdown_by_section: SectionBreakdown[];
+  failure_by_suite: SuiteFailure[];
+  recent_results: RecentResult[];
+  details: RunDetails | null;
+}
+
+export interface StatusCount {
+  status_id: string;
+  count: number;
+}
+
+export interface SectionBreakdown {
+  section_id: string;
+  suite_name: string;
+  section_name: string;
+  total: number;
+  counts: StatusCount[];
+}
+
+export interface SuiteFailure {
+  suite_id: string;
+  suite_name: string;
+  failed: number;
+  total: number;
+  rate: number;
+}
+
+export interface RecentResult {
+  id: string;
+  run_case_id: string;
+  case_key: string;
+  title: string;
+  status_id: string;
+  by_name: string | null;
+  at: string;
+}
+
+export interface RunDetails {
+  description: string;
+  created_by_name: string | null;
+  created_at: string;
+  plan_id: string | null;
+  plan_name: string | null;
+  plan_key: string | null;
+  selection_mode: "all" | "filter" | "manual";
+  selection_summary: string;
+  is_locked: boolean;
+  locked_by_name: string | null;
+  locked_at: string | null;
+}
+
+export interface ProjectDashboard {
+  days: number;
+  since: string;
+  tiles: {
+    cases: number;
+    active_runs: number;
+    active_total: number;
+    active_completed: number;
+    percent_complete: number;
+    results: number;
+    passed: number;
+    percent_passed: number | null;
+    open_issues: number;
+    overdue_runs: number;
+  };
+  daily: { date: string; counts: StatusCount[] }[];
+  status_breakdown: StatusCount[];
+  workload: {
+    user_id: string | null;
+    name: string;
+    assigned: number;
+    completed: number;
+    results: number;
+    estimate_minutes: number;
+    time_spent_minutes: number;
+  }[];
+  failure_by_suite: SuiteFailure[];
+}
+
+export interface ExecutionMatrix {
+  runs: { id: string; key: string; name: string; created_at: string }[];
+  rows: {
+    case_id: string;
+    key: string;
+    title: string;
+    suite_name: string;
+    cells: (string | null)[];
+    failures: number;
+  }[];
+  total_cases: number;
+  limited: boolean;
 }
 
 export interface MyRun {

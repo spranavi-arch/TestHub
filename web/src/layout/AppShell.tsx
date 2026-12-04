@@ -240,7 +240,7 @@ export function AppShell() {
         {current && (
           <nav className="mt-2 space-y-0.5 border-l border-white/10 pl-2 ml-3">
             <SideLink to={`/projects/${current.id}`} icon={LayoutDashboard} end>
-              Overview
+              Dashboard
             </SideLink>
             {can(me, current.id, "requirement.view") && (
               <SideLink

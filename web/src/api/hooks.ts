@@ -8,6 +8,8 @@ import { useMemo } from "react";
 import { api } from "./client";
 import type {
   Activity,
+  ExecutionMatrix,
+  ProjectDashboard,
   BinItem,
   Comment,
   CommentOwner,
@@ -108,6 +110,10 @@ export const keys = {
   notifications: ["me", "notifications"] as const,
   notificationPrefs: ["me", "notification-preferences"] as const,
   recycleBin: ["admin", "recycle-bin"] as const,
+  projectDashboard: (id: string, days: number) =>
+    ["projects", id, "dashboard", days] as const,
+  matrix: (id: string, params: Record<string, unknown>) =>
+    ["projects", id, "dashboard", "matrix", params] as const,
 };
 
 export const useMe = () =>
@@ -305,6 +311,7 @@ export const useRun = (id: string) =>
 export interface RunCaseQuery {
   status_id?: string[];
   assignee_id?: string;
+  section_id?: string[];
   mine?: boolean;
   q?: string;
 }
@@ -313,6 +320,7 @@ export function useRunCases(runId: string, params: RunCaseQuery) {
   const search = new URLSearchParams();
   for (const s of params.status_id ?? []) search.append("status_id", s);
   if (params.assignee_id) search.set("assignee_id", params.assignee_id);
+  for (const s of params.section_id ?? []) search.append("section_id", s);
   if (params.mine) search.set("mine", "true");
   if (params.q) search.set("q", params.q);
   search.set("limit", "1000");
@@ -557,3 +565,29 @@ export const useRecycleBin = () =>
     queryKey: keys.recycleBin,
     queryFn: () => api<BinItem[]>("/admin/recycle-bin"),
   });
+
+export const useProjectDashboard = (id: string, days: number, enabled = true) =>
+  useQuery({
+    queryKey: keys.projectDashboard(id, days),
+    queryFn: () =>
+      api<ProjectDashboard>(`/projects/${id}/dashboard?days=${days}`),
+    placeholderData: keepPreviousData,
+    enabled,
+  });
+
+export function useExecutionMatrix(
+  id: string,
+  params: { suite_id?: string; failing_only?: boolean },
+  enabled = true,
+) {
+  const s = new URLSearchParams({ runs: "10" });
+  if (params.suite_id) s.set("suite_id", params.suite_id);
+  if (params.failing_only) s.set("failing_only", "true");
+  return useQuery({
+    queryKey: keys.matrix(id, { ...params }),
+    queryFn: () =>
+      api<ExecutionMatrix>(`/projects/${id}/dashboard/matrix?${s}`),
+    placeholderData: keepPreviousData,
+    enabled,
+  });
+}

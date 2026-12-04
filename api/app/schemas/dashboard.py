@@ -1,5 +1,5 @@
 import uuid
-from datetime import date
+from datetime import date, datetime
 
 from pydantic import BaseModel
 
@@ -29,6 +29,11 @@ class RunDashboard(BaseModel):
     total_estimate_minutes: int
     total_time_spent_minutes: int | None
     can_see_everyones_time: bool
+    status_counts: list["StatusCount"] = []
+    breakdown_by_section: list["SectionBreakdown"] = []
+    failure_by_suite: list["SuiteFailure"] = []
+    recent_results: list["RecentResult"] = []
+    details: "RunDetails | None" = None
 
 
 class MyRun(BaseModel):
@@ -58,3 +63,114 @@ class MyQueueItem(BaseModel):
 class MyWorkOut(BaseModel):
     runs: list[MyRun]
     queue: list[MyQueueItem]
+
+
+# ------------------------------------------------------------------ 2D: project dashboard
+class StatusCount(BaseModel):
+    status_id: uuid.UUID
+    count: int
+
+
+class ProjectTiles(BaseModel):
+    cases: int
+    active_runs: int
+    active_total: int  # cases in active runs
+    active_completed: int
+    percent_complete: int
+    results: int  # recorded in the range
+    passed: int
+    percent_passed: int | None  # None when there are no results in the range
+    open_issues: int
+    overdue_runs: int
+
+
+class DailyStatus(BaseModel):
+    date: date
+    counts: list[StatusCount]  # only statuses recorded that day
+
+
+class PersonWork(BaseModel):
+    user_id: uuid.UUID | None  # None = unassigned
+    name: str
+    assigned: int
+    completed: int
+    results: int  # recorded in the range
+    estimate_minutes: int
+    time_spent_minutes: int  # in the range
+
+
+class SuiteFailure(BaseModel):
+    suite_id: uuid.UUID
+    suite_name: str
+    failed: int
+    total: int
+    rate: float  # 0..100, one decimal
+
+
+class ProjectDashboard(BaseModel):
+    days: int
+    since: date
+    tiles: ProjectTiles
+    daily: list[DailyStatus]
+    status_breakdown: list[StatusCount]
+    workload: list[PersonWork]
+    failure_by_suite: list[SuiteFailure]
+
+
+class MatrixRun(BaseModel):
+    id: uuid.UUID
+    key: str
+    name: str
+    created_at: datetime
+
+
+class MatrixRow(BaseModel):
+    case_id: uuid.UUID
+    key: str
+    title: str
+    suite_name: str
+    cells: list[uuid.UUID | None]  # status per run, in the order of `runs`
+    failures: int
+
+
+class ExecutionMatrix(BaseModel):
+    runs: list[MatrixRun]
+    rows: list[MatrixRow]
+    total_cases: int  # before the 200-row cap
+    limited: bool
+
+
+# ------------------------------------------------------------------ 2D: run dashboard additions
+class SectionBreakdown(BaseModel):
+    section_id: uuid.UUID
+    suite_name: str
+    section_name: str
+    total: int
+    counts: list[StatusCount]
+
+
+class RecentResult(BaseModel):
+    id: uuid.UUID
+    run_case_id: uuid.UUID
+    case_key: str
+    title: str
+    status_id: uuid.UUID
+    by_name: str | None
+    at: datetime
+
+
+class RunDetails(BaseModel):
+    description: str
+    created_by_name: str | None
+    created_at: datetime
+    plan_id: uuid.UUID | None
+    plan_name: str | None
+    plan_key: str | None
+    selection_mode: str
+    selection_summary: str
+    is_locked: bool
+    locked_by_name: str | None
+    locked_at: datetime | None
+
+
+RunDashboard.model_rebuild()

@@ -485,6 +485,7 @@ def _run_case_out(row, project_key: str) -> RunCaseOut:
 async def list_run_cases(
     run_id: uuid.UUID,
     status_id: list[uuid.UUID] = Query(default=[]),
+    section_id: list[uuid.UUID] = Query(default=[]),
     assignee_id: str | None = Query(default=None, description="A user id, or 'none' for unassigned"),
     mine: bool = False,
     q: str | None = Query(default=None, max_length=200),
@@ -497,6 +498,8 @@ async def list_run_cases(
     query = _run_case_query().where(RunCase.run_id == run.id)
     if mine or not access.can("test_case.view"):  # rule 6
         query = query.where(RunCase.assignee_id == user.id)
+    if section_id:
+        query = query.where(TestCase.section_id.in_(section_id))
     if status_id:
         query = query.where(RunCase.status_id.in_(status_id))
     if assignee_id == "none":
