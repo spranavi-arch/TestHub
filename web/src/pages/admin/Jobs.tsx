@@ -10,6 +10,8 @@ import { PageHeader } from "../PageHeader";
 
 const KIND_LABELS: Record<string, string> = {
   "cases.import": "Test case import",
+  "email.send": "Email",
+  "attachments.purge": "Remove purged files",
 };
 
 const STATUS: Record<
@@ -38,6 +40,10 @@ function outcome(job: Job) {
   if (job.status === "running") return `${job.progress}%`;
   if (job.status === "done" && job.kind === "cases.import" && job.result)
     return `${job.result.cases} test cases imported`;
+  if (job.status === "done" && job.kind === "email.send" && job.result)
+    return `Sent to ${job.result.to}`;
+  if (job.status === "done" && job.kind === "attachments.purge" && job.result)
+    return `${job.result.removed} files removed`;
   return "";
 }
 

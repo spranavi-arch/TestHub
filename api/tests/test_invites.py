@@ -4,12 +4,14 @@ import re
 import httpx
 from sqlalchemy import text
 
+from app.core.jobs import run_pending_jobs
 from tests.helpers import API, accept, create_project, invite, role_ids, signup, token_from_url, unique_email
 
 MAILPIT = os.environ.get("MAILPIT_API_URL", "http://mailpit:8025")
 
 
 async def _invite_link_from_mailpit(email: str) -> str:
+    await run_pending_jobs()  # invite emails are sent by the worker
     async with httpx.AsyncClient(base_url=MAILPIT) as mail:
         found = (await mail.get("/api/v1/search", params={"query": f'to:"{email}"'})).json()
         assert found["messages_count"] == 1, found

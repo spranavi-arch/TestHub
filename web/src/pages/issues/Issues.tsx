@@ -24,6 +24,7 @@ import {
 } from "../../api/hooks";
 import type { IssueDetail, IssueEvent, IssueStatus } from "../../api/types";
 import { RichTextView } from "../../components/RichText";
+import { Comments } from "../../components/Comments";
 import { Button } from "../../components/ui/Button";
 import { Drawer } from "../../components/ui/Drawer";
 import { EmptyState } from "../../components/ui/EmptyState";
@@ -356,7 +357,7 @@ function IssuePanel({
 }) {
   const { data: issue, isPending, error } = useIssue(issueId);
   const { byId } = useStatusMap();
-  const [tab, setTab] = useState<"details" | "history">("details");
+  const [tab, setTab] = useState<"details" | "comments" | "history">("details");
   const [dialog, setDialog] = useState<"edit" | "status" | "delete" | null>(
     null,
   );
@@ -429,7 +430,7 @@ function IssuePanel({
           </div>
 
           <div role="tablist" className="flex gap-4 border-b border-border">
-            {(["details", "history"] as const).map((t) => (
+            {(["details", "comments", "history"] as const).map((t) => (
               <button
                 key={t}
                 role="tab"
@@ -444,7 +445,9 @@ function IssuePanel({
               >
                 {t === "details"
                   ? "Details"
-                  : `History (${issue.events.length})`}
+                  : t === "comments"
+                    ? "Comments"
+                    : `History (${issue.events.length})`}
               </button>
             ))}
           </div>
@@ -506,6 +509,12 @@ function IssuePanel({
                 </section>
               )}
             </div>
+          ) : tab === "comments" ? (
+            <Comments
+              projectId={projectId}
+              ownerType="issue"
+              ownerId={issue.id}
+            />
           ) : (
             <ol className="space-y-3">
               {[...issue.events].reverse().map((e) => (

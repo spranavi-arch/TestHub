@@ -117,3 +117,4 @@ body {
   pointer-events: none;
 }
 .rt-editor .selectedCell { background: var(--color-brand-soft); }
+.rt span[data-type="mention"] { color: var(--color-brand); background: var(--color-brand-soft); border-radius: 4px; padding: 0 0.2em; font-weight: 500; white-space: nowrap; }

@@ -24,6 +24,7 @@ import {
   useStatusMap,
 } from "../../api/hooks";
 import type { Run } from "../../api/types";
+import { Comments } from "../../components/Comments";
 import { Button } from "../../components/ui/Button";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { Checkbox, Input, Select } from "../../components/ui/Input";
@@ -52,7 +53,9 @@ export function RunPage() {
   const { list: statuses, byId } = useStatusMap();
   const [params, setParams] = useSearchParams();
   const openId = params.get("case");
-  const tab = params.get("tab") === "dashboard" ? "dashboard" : "cases";
+  const tabParam = params.get("tab");
+  const tab =
+    tabParam === "dashboard" || tabParam === "comments" ? tabParam : "cases";
   const [statusFilter, setStatusFilter] = useState("");
   const [assigneeFilter, setAssigneeFilter] = useState("");
   const [mine, setMine] = useState(params.get("mine") === "1");
@@ -133,12 +136,12 @@ export function RunPage() {
       },
       { replace: true },
     );
-  const setTab = (t: "cases" | "dashboard") =>
+  const setTab = (t: "cases" | "dashboard" | "comments") =>
     setParams(
       (prev) => {
         const next = new URLSearchParams(prev);
         next.delete("case");
-        if (t === "dashboard") next.set("tab", t);
+        if (t !== "cases") next.set("tab", t);
         else next.delete("tab");
         return next;
       },
@@ -263,7 +266,7 @@ export function RunPage() {
           aria-label="Run views"
           className="flex gap-1 border-b border-border bg-surface px-5"
         >
-          {(["cases", "dashboard"] as const).map((t) => (
+          {(["cases", "dashboard", "comments"] as const).map((t) => (
             <button
               key={t}
               type="button"
@@ -285,6 +288,12 @@ export function RunPage() {
         {tab === "dashboard" ? (
           <div className="min-h-0 flex-1 overflow-y-auto bg-bg">
             <RunDashboardView runId={runId} />
+          </div>
+        ) : tab === "comments" ? (
+          <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
+            <div className="max-w-3xl">
+              <Comments projectId={projectId} ownerType="run" ownerId={runId} />
+            </div>
           </div>
         ) : (
           <>

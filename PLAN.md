@@ -315,13 +315,13 @@ The plan has **five phases over 24 weeks**. Each phase ends at a gate with clear
 |---|---|
 | 0. Foundations | **Done.** Gate A passed on 2026-12-03: 55 API tests, plus browser checks of the full invite flow and of adding a member to a second project with a different role. |
 | 1. Core MVP | **In progress** (started 2026-12-03), in three slices: 1A repository and CSV import (**done**, commit 4126f67), 1B runs and execution (**done**, commit bb707f1; adds the Trend column, result files, Admin › Statuses and Settings), 1C run dashboard, My Work, onboarding questions and checklist, master–detail Roles, editing pending invites (**done**, commit 4ac613a; Gate B rehearsal passes in the browser). Gate B with the QA team runs alongside Phase 2. |
-| 2. Depth | **In progress** (started 2026-12-03), in four slices: 2A fields and data (worker, custom fields, field sets, case types, CSV export, full import wizard; **done**, commit 13e1f13), 2B plans, issues and requirements (plans with their own Test Plans sidebar item, slim issues with auto-create setting, requirements, case References; **done**), 2C collaboration and housekeeping, 2D dashboards. |
+| 2. Depth | **In progress** (started 2026-12-03), in four slices: 2A fields and data (worker, custom fields, field sets, case types, CSV export, full import wizard; **done**, commit 13e1f13), 2B plans, issues and requirements (plans with their own Test Plans sidebar item, slim issues with auto-create setting, requirements, case References; **done**), 2C collaboration and housekeeping (comments with @mentions, notifications in-app and by email with per-kind email settings, version compare, recycle bin restore and purge, audit log with CSV export, activity filters; **done**), 2D dashboards. |
 | 3–4 | Not started. |
 
 **How Phase 0 differs from the steps below:**
 - It runs locally in Docker, because there is no Azure account yet: Postgres, Redis, Azurite (blob storage) and Mailpit (email). Moving to Azure means changing `.env` values only; see README.
 - Deferred to the phase that first needs them:
-  - The background worker: added in slice 2A as a Postgres-backed job queue (a `jobs` table and one `worker` container; no Service Bus). It runs large CSV imports; invite and notification emails move to it in 2C.
+  - The background worker: added in slice 2A as a Postgres-backed job queue (a `jobs` table and one `worker` container; no Service Bus). It runs large CSV imports, sends all emails (invites and notifications, since 2C) and removes purged attachment files.
   - `cli/`: Phase 3.
   - `infra/` Bicep and CI/CD: when an Azure account exists.
 

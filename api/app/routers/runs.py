@@ -17,6 +17,7 @@ from app.core.activity import log_activity
 from app.core.cases import case_key
 from app.core.custom_fields import applicable_fields, clean_values
 from app.core.keys import next_number
+from app.core.notify import notify
 from app.core.permissions import Access, load_for, require_access
 from app.core.richtext import clean_html
 from app.core.runs import (
@@ -222,6 +223,18 @@ async def list_runs(
     return await _summaries(db, list(runs), access.project.key)
 
 
+async def notify_assigned(db: AsyncSession, user: User, run: TestRun, access: Access, assignee_id, count: int) -> None:
+    """One notification per assignment action (not one per case)."""
+    if not assignee_id or not count:
+        return
+    await notify(
+        db, actor=user, user_ids=[assignee_id], kind="run_assigned", project_id=run.project_id,
+        title=f"{user.name} assigned you {count} test case{'' if count == 1 else 's'} in {run_key(access.project.key, run.number)} {run.name}",
+        text=f"Deadline: {run.deadline.isoformat()}" if run.deadline else "",
+        path=f"/projects/{run.project_id}/runs/{run.id}?mine=1",
+    )
+
+
 @router.post("/projects/{project_id}/runs/preview", response_model=SelectionPreview)
 async def preview_selection(
     body: Selection, access: Access = Depends(require_access("test_run.edit")), db: AsyncSession = Depends(get_db)
@@ -298,6 +311,7 @@ async def create_run(
     )
     await db.flush()
     await _log(db, user, access.project.id, "run.created", run, {"cases": len(chosen)})
+    await notify_assigned(db, user, run, access, body.assignee_id, len(chosen))
     return await _summary(db, run, access)
 
 
@@ -432,10 +446,12 @@ async def assign(
     cases = (await db.scalars(select(RunCase).where(RunCase.run_id == run.id, RunCase.id.in_(body.run_case_ids)))).all()
     if len(cases) != len(set(body.run_case_ids)):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Some test cases were not found in this run")
+    newly = sum(1 for rc in cases if rc.assignee_id != body.assignee_id)
     for rc in cases:
         rc.assignee_id = body.assignee_id
     name = (await db.get(User, body.assignee_id)).name if body.assignee_id else None
     await _log(db, user, access.project.id, "run.assigned", run, {"count": len(cases), "assignee": name})
+    await notify_assigned(db, user, run, access, body.assignee_id, newly)
     return BulkResultOut(count=len(cases))
 
 

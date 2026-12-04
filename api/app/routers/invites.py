@@ -1,3 +1,4 @@
+import html
 import logging
 import secrets
 import uuid
@@ -10,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.core.activity import log_activity
-from app.core.email import send_email
+from app.core.notify import queue_email
 from app.core.security import create_session, hash_password, hash_token, set_session_cookie
 from app.core.tenancy import get_db, require_admin
 from app.db import SystemSession, get_system_db
@@ -91,25 +92,23 @@ async def create_invite(
 
     org = await db.get(Organization, user.org_id)
     url = f"{settings.web_url.rstrip('/')}/invite/{token}"
-    sent = True
-    try:
-        await send_email(
-            to=email,
-            subject=f"{user.name} invited you to {org.name} on {settings.app_name}",
-            text_body=(
-                f"{user.name} invited you to join {org.name} on {settings.app_name}.\n\n"
-                f"Accept the invitation: {url}\n\n"
-                f"This link expires in {settings.invite_ttl_days} days."
-            ),
-            html_body=(
-                f"<p>{user.name} invited you to join <b>{org.name}</b> on {settings.app_name}.</p>"
-                f'<p><a href="{url}">Accept the invitation</a></p>'
-                f"<p>This link expires in {settings.invite_ttl_days} days.</p>"
-            ),
-        )
-    except Exception:
-        log.exception("Could not send invite email to %s", email)
-        sent = False
+    # Sent by the worker: the invite is saved even if the mail server is down, and a failed
+    # send shows in Admin › Jobs (the link can also be copied from the Users page).
+    await queue_email(
+        db, sender=user, to=email,
+        subject=f"{user.name} invited you to {org.name} on {settings.app_name}",
+        text=(
+            f"{user.name} invited you to join {org.name} on {settings.app_name}.\n\n"
+            f"Accept the invitation: {url}\n\n"
+            f"This link expires in {settings.invite_ttl_days} days."
+        ),
+        html_body=(
+            f"<p>{html.escape(user.name)} invited you to join <b>{html.escape(org.name)}</b> on {settings.app_name}.</p>"
+            f'<p><a href="{url}">Accept the invitation</a></p>'
+            f"<p>This link expires in {settings.invite_ttl_days} days.</p>"
+        ),
+    )
+    sent = True  # queued
 
     out = InviteOut.model_validate(invite)
     out.email_sent = sent

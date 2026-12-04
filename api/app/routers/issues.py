@@ -19,7 +19,7 @@ from app.core.permissions import Access, check_access, load_for, require_access
 from app.core.richtext import clean_html
 from app.core.runs import run_key
 from app.core.tenancy import get_current_user, get_db
-from app.core.tracking import add_issue_event, check_issue_assignee, create_issue, issue_key
+from app.core.tracking import add_issue_event, check_issue_assignee, create_issue, issue_key, notify_issue_assigned
 from app.models import Issue, IssueEvent, Result, ResultIssue, RunCase, TestCase, TestCaseVersion, TestRun, User
 from app.routers.runs import _need_to_know, _result
 from app.schemas.tracking import (
@@ -230,6 +230,8 @@ async def update_issue(
         issue.updated_at = datetime.now(UTC)
         await add_issue_event(db, issue, user.id, "updated", event)
         await _log(db, user, issue.project_id, "issue.updated", issue, {"fields": sorted(changed)})
+        if changed.get("assignee_id"):
+            await notify_issue_assigned(db, user, issue)
     return await _detail(db, issue, access, user)
 
 

@@ -23,6 +23,7 @@ import {
 } from "../../api/hooks";
 import type { RequirementDetail, RequirementStatus } from "../../api/types";
 import { RichTextEditor, RichTextView } from "../../components/RichText";
+import { Comments } from "../../components/Comments";
 import { Button } from "../../components/ui/Button";
 import { Drawer } from "../../components/ui/Drawer";
 import { EmptyState } from "../../components/ui/EmptyState";
@@ -585,6 +586,14 @@ function RequirementPanel({
             ) : (
               <p className="text-sm text-muted">No test cases linked yet.</p>
             )}
+          </section>
+          <section>
+            <h3 className="mb-2 text-sm font-semibold">Comments</h3>
+            <Comments
+              projectId={projectId}
+              ownerType="requirement"
+              ownerId={r.id}
+            />
           </section>
         </div>
       )}

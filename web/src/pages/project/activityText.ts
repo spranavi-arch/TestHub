@@ -120,7 +120,28 @@ export function describeActivity(a: Activity): string {
       return d.assignee
         ? `assigned ${d.count} test case${d.count === 1 ? "" : "s"} in ${str(d.name)} to ${str(d.assignee)}`
         : `unassigned ${d.count} test case${d.count === 1 ? "" : "s"} in ${str(d.name)}`;
-    default:
+    case "comment.created":
+      return `commented on ${str(d.on)}`;
+    case "comment.deleted":
+      return `deleted a comment on ${str(d.on)}`;
+    default: {
+      const [kind, verb] = a.action.split(".");
+      const noun = NOUNS[kind];
+      if (noun && verb === "restored")
+        return `restored ${noun} ${str(d.name)} from the recycle bin`;
+      if (noun && verb === "purged")
+        return `deleted ${noun} ${str(d.name)} for good`;
       return a.action;
+    }
   }
 }
+
+const NOUNS: Record<string, string> = {
+  suite: "suite",
+  section: "section",
+  case: "test case",
+  run: "test run",
+  plan: "test plan",
+  issue: "issue",
+  requirement: "requirement",
+};

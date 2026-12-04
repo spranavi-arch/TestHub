@@ -11,14 +11,17 @@ from app.core.security import get_redis
 from app.core.storage import ensure_storage
 from app.db import system_engine
 from app.routers import (
+    admin_data,
     attachments,
     auth,
     cases,
+    comments,
     dashboard,
     fields,
     imports,
     invites,
     issues,
+    notifications,
     onboarding,
     plans,
     projects,
@@ -95,5 +98,8 @@ api.include_router(fields.router)
 api.include_router(plans.router)
 api.include_router(issues.router)
 api.include_router(requirements.router)
+api.include_router(comments.router)
+api.include_router(notifications.router)
+api.include_router(admin_data.router)
 api.add_api_route("/health", health, methods=["GET"], tags=["health"])
 app.include_router(api)

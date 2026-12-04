@@ -3,18 +3,25 @@ import { useState } from "react";
 import { useParams } from "react-router";
 
 import { ApiError, errorText } from "../../api/client";
-import { useActivity, useMe, useMembers, useProject } from "../../api/hooks";
+import { useMe, useMembers, useProject } from "../../api/hooks";
 import { Avatar, Badge } from "../../components/ui/Badge";
 import { Button } from "../../components/ui/Button";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { FormError } from "../../components/ui/Field";
 import { PageSpinner } from "../../components/ui/Spinner";
-import { formatDateTime, timeAgo } from "../../lib/format";
 import { PageHeader } from "../PageHeader";
-import { describeActivity } from "./activityText";
+import { ActivityFeed } from "./ActivityFeed";
 import { ProjectSettingsDrawer } from "./ProjectSettingsDrawer";
 
-function Card({ title, icon: Icon, children }: { title: string; icon: typeof Users; children: React.ReactNode }) {
+function Card({
+  title,
+  icon: Icon,
+  children,
+}: {
+  title: string;
+  icon: typeof Users;
+  children: React.ReactNode;
+}) {
   return (
     <section className="rounded-lg border border-border bg-surface">
       <h2 className="flex items-center gap-2 border-b border-border px-5 py-3 text-sm font-semibold">
@@ -30,7 +37,6 @@ export function ProjectHome() {
   const { data: me } = useMe();
   const project = useProject(projectId);
   const members = useMembers(projectId);
-  const activity = useActivity(projectId);
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   if (project.isPending) return <PageSpinner />;
@@ -43,7 +49,8 @@ export function ProjectHome() {
       />
     );
   }
-  if (project.error || !project.data) return <FormError message={errorText(project.error)} />;
+  if (project.error || !project.data)
+    return <FormError message={errorText(project.error)} />;
 
   const p = project.data;
   const canEdit = p.my_permissions.includes("project.edit");
@@ -52,7 +59,10 @@ export function ProjectHome() {
   return (
     <div className="mx-auto max-w-6xl">
       <PageHeader
-        crumbs={[{ label: "Projects", to: "/projects" }, { label: `${p.number}. ${p.name}` }]}
+        crumbs={[
+          { label: "Projects", to: "/projects" },
+          { label: `${p.number}. ${p.name}` },
+        ]}
         title={
           <span className="flex items-center gap-3">
             {p.name} <Badge>{p.key}</Badge>
@@ -79,7 +89,12 @@ export function ProjectHome() {
                   <Avatar initials={m.initials} />
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-medium">
-                      {m.name} {!m.is_active && <span className="text-xs text-muted">(deactivated)</span>}
+                      {m.name}{" "}
+                      {!m.is_active && (
+                        <span className="text-xs text-muted">
+                          (deactivated)
+                        </span>
+                      )}
                     </p>
                     <p className="truncate text-xs text-muted">{m.email}</p>
                   </div>
@@ -89,38 +104,24 @@ export function ProjectHome() {
             </ul>
           ) : (
             <p className="text-sm text-muted">
-              No members yet. {canEdit ? "Add people in Project settings." : ""} Administrators can always open this
-              project.
+              No members yet. {canEdit ? "Add people in Project settings." : ""}{" "}
+              Administrators can always open this project.
             </p>
           )}
         </Card>
 
         <Card title="Activity" icon={ActivityIcon}>
-          {activity.isPending ? (
-            <PageSpinner />
-          ) : activity.data?.length ? (
-            <ol className="space-y-4">
-              {activity.data.map((a) => (
-                <li key={a.id} className="flex gap-3 text-sm">
-                  <span className="mt-1.5 size-2 shrink-0 rounded-full bg-brand" aria-hidden />
-                  <div>
-                    <p>
-                      <span className="font-medium">{a.actor_name ?? "Someone"}</span> {describeActivity(a)}
-                    </p>
-                    <p className="text-xs text-muted" title={formatDateTime(a.at, tz)}>
-                      {timeAgo(a.at)}
-                    </p>
-                  </div>
-                </li>
-              ))}
-            </ol>
-          ) : (
-            <p className="text-sm text-muted">No activity yet.</p>
-          )}
+          <ActivityFeed projectId={projectId} timeZone={tz} />
         </Card>
       </div>
 
-      {canEdit && <ProjectSettingsDrawer project={p} open={settingsOpen} onOpenChange={setSettingsOpen} />}
+      {canEdit && (
+        <ProjectSettingsDrawer
+          project={p}
+          open={settingsOpen}
+          onOpenChange={setSettingsOpen}
+        />
+      )}
     </div>
   );
 }

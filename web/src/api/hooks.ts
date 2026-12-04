@@ -1,9 +1,18 @@
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  useInfiniteQuery,
+  useQuery,
+} from "@tanstack/react-query";
 import { useMemo } from "react";
 
 import { api } from "./client";
 import type {
   Activity,
+  BinItem,
+  Comment,
+  CommentOwner,
+  EmailPreference,
+  NotificationList,
   AttachmentInfo,
   Assignee,
   MyWork,
@@ -94,6 +103,11 @@ export const keys = {
   requirementList: (projectId: string, params: Record<string, unknown>) =>
     ["projects", projectId, "requirements", params] as const,
   requirement: (id: string) => ["requirements", id] as const,
+  comments: (ownerType: string, ownerId: string) =>
+    ["comments", ownerType, ownerId] as const,
+  notifications: ["me", "notifications"] as const,
+  notificationPrefs: ["me", "notification-preferences"] as const,
+  recycleBin: ["admin", "recycle-bin"] as const,
 };
 
 export const useMe = () =>
@@ -127,6 +141,32 @@ export const useActivity = (id: string) =>
     queryKey: keys.activity(id),
     queryFn: () => api<Activity[]>(`/projects/${id}/activity?limit=50`),
   });
+
+export interface ActivityFilter {
+  actor_id?: string;
+  entity_type?: string[];
+  since?: string;
+  until?: string;
+}
+
+/** Project activity with filters, newest first, paged with "Load more". */
+export function useActivityFeed(id: string, filter: ActivityFilter) {
+  return useInfiniteQuery({
+    queryKey: [...keys.activity(id), filter],
+    initialPageParam: "",
+    queryFn: ({ pageParam }) => {
+      const s = new URLSearchParams({ limit: "30" });
+      if (pageParam) s.set("before", pageParam);
+      if (filter.actor_id) s.set("actor_id", filter.actor_id);
+      for (const t of filter.entity_type ?? []) s.append("entity_type", t);
+      if (filter.since) s.set("since", filter.since);
+      if (filter.until) s.set("until", filter.until);
+      return api<Activity[]>(`/projects/${id}/activity?${s}`);
+    },
+    getNextPageParam: (last) =>
+      last.length === 30 ? last[last.length - 1].at : undefined,
+  });
+}
 
 export const useRoles = () =>
   useQuery({ queryKey: keys.roles, queryFn: () => api<Role[]>("/roles") });
@@ -487,4 +527,33 @@ export const useRequirement = (id: string | null) =>
     queryKey: keys.requirement(id ?? ""),
     queryFn: () => api<RequirementDetail>(`/requirements/${id}`),
     enabled: !!id,
+  });
+
+export const useComments = (ownerType: CommentOwner, ownerId: string) =>
+  useQuery({
+    queryKey: keys.comments(ownerType, ownerId),
+    queryFn: () =>
+      api<Comment[]>(`/comments?owner_type=${ownerType}&owner_id=${ownerId}`),
+    enabled: !!ownerId,
+  });
+
+/** Polled every 30 seconds (no websockets yet). */
+export const useNotifications = () =>
+  useQuery({
+    queryKey: keys.notifications,
+    queryFn: () => api<NotificationList>("/me/notifications?limit=30"),
+    refetchInterval: 30_000,
+    refetchIntervalInBackground: false,
+  });
+
+export const useNotificationPrefs = () =>
+  useQuery({
+    queryKey: keys.notificationPrefs,
+    queryFn: () => api<EmailPreference[]>("/me/notification-preferences"),
+  });
+
+export const useRecycleBin = () =>
+  useQuery({
+    queryKey: keys.recycleBin,
+    queryFn: () => api<BinItem[]>("/admin/recycle-bin"),
   });

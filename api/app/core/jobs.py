@@ -47,6 +47,8 @@ def handler(kind: str) -> Callable[[Handler], Handler]:
 
 def _load_handlers() -> None:
     # Modules that register handlers. Imported lazily to avoid import cycles.
+    import app.core.notify  # noqa: F401
+    import app.routers.admin_data  # noqa: F401
     import app.routers.imports  # noqa: F401
 
 

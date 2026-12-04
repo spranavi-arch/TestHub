@@ -639,3 +639,70 @@ export interface RequirementDetail extends Requirement {
   created_by_name: string | null;
   cases: RequirementCase[];
 }
+
+// ------------------------------------------------------------------ 2C collaboration
+export type CommentOwner = "case" | "run" | "issue" | "requirement";
+
+export interface Comment {
+  id: string;
+  owner_type: CommentOwner;
+  owner_id: string;
+  parent_id: string | null;
+  body: string;
+  author_id: string | null;
+  author_name: string | null;
+  created_at: string;
+  edited_at: string | null;
+  deleted: boolean;
+  can_edit: boolean;
+  can_delete: boolean;
+}
+
+export type NotificationKind = "mention" | "run_assigned" | "issue_assigned";
+
+export interface AppNotification {
+  id: string;
+  kind: NotificationKind;
+  project_id: string | null;
+  actor_name: string | null;
+  title: string;
+  text: string;
+  path: string;
+  created_at: string;
+  read: boolean;
+}
+
+export interface NotificationList {
+  items: AppNotification[];
+  unread: number;
+}
+
+export interface EmailPreference {
+  kind: NotificationKind;
+  label: string;
+  email: boolean;
+}
+
+export type BinKind =
+  "suite" | "section" | "case" | "run" | "plan" | "issue" | "requirement";
+
+export interface BinItem {
+  kind: BinKind;
+  id: string;
+  project_id: string;
+  project_name: string;
+  name: string;
+  detail: string;
+  deleted_at: string;
+  deleted_by_name: string | null;
+}
+
+export interface AuditEntry extends Activity {
+  project_id: string | null;
+  project_name: string | null;
+}
+
+export interface AuditPage {
+  items: AuditEntry[];
+  next_before: string | null;
+}

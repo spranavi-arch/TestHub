@@ -12,7 +12,8 @@ from app.core.activity import log_activity
 from app.core.keys import next_number
 from app.core.permissions import effective_permissions
 from app.core.richtext import clean_html
-from app.models import Issue, IssueEvent, Requirement, RequirementCase, ResultIssue, TestCase, TestPlan, TestRun, User
+from app.core.notify import notify
+from app.models import Issue, IssueEvent, Project, Requirement, RequirementCase, ResultIssue, TestCase, TestPlan, TestRun, User
 from app.schemas.tracking import MAX_PLAN_RUNS
 
 
@@ -95,7 +96,21 @@ async def create_issue(
         db, org_id=user.org_id, actor_id=user.id, action="issue.created", entity_type="issue", entity_id=issue.id,
         project_id=project_id, diff={"number": issue.number, "title": issue.title} | ({"automatic": True} if automatic else {}),
     )
+    await notify_issue_assigned(db, user, issue)
     return issue
+
+
+async def notify_issue_assigned(db: AsyncSession, user: User, issue: Issue) -> None:
+    """Tell the assignee (unless they assigned it to themselves)."""
+    if not issue.assignee_id:
+        return
+    project = await db.get(Project, issue.project_id)
+    await notify(
+        db, actor=user, user_ids=[issue.assignee_id], kind="issue_assigned", project_id=issue.project_id,
+        title=f"{user.name} assigned you {issue_key(project.key, issue.number)} {issue.title}",
+        text=f"Priority: {issue.priority}" + (f" · due {issue.due_date.isoformat()}" if issue.due_date else ""),
+        path=f"/projects/{issue.project_id}/issues?issue={issue.id}",
+    )
 
 
 # ------------------------------------------------------------------ requirements

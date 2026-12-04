@@ -5,7 +5,7 @@ import { useState } from "react";
 import { Link, useNavigate } from "react-router";
 
 import { api, errorText } from "../api/client";
-import { keys, useMyWork, useStatusMap } from "../api/hooks";
+import { keys, useMyWork, useNotifications, useStatusMap } from "../api/hooks";
 import type { MyQueueItem, MyRun } from "../api/types";
 import { Button } from "../components/ui/Button";
 import { EmptyState } from "../components/ui/EmptyState";
@@ -15,6 +15,7 @@ import { Table, TD, TH, THead, TR } from "../components/ui/Table";
 import { useToast } from "../components/ui/Toast";
 import { formatDay } from "../lib/format";
 import { PriorityBadge } from "./cases/Priority";
+import { NotificationRow, useMarkRead } from "../layout/NotificationBell";
 import { PageHeader } from "./PageHeader";
 import { StatusPill } from "./runs/Status";
 
@@ -51,6 +52,7 @@ export function MyWork() {
         title="My Work"
         subtitle="Your active test runs and the test cases waiting for you, across all projects."
       />
+      <UnreadMessages />
       {runs.length === 0 ? (
         <EmptyState
           icon={ClipboardList}
@@ -287,6 +289,43 @@ function Queue({ queue }: { queue: MyQueueItem[] }) {
           </tbody>
         </Table>
       )}
+    </section>
+  );
+}
+
+/** Mentions and assignments not read yet (the same list as the bell). */
+function UnreadMessages() {
+  const { data } = useNotifications();
+  const markRead = useMarkRead();
+  const navigate = useNavigate();
+  const unread = (data?.items ?? []).filter((n) => !n.read);
+  if (!unread.length) return null;
+  return (
+    <section>
+      <div className="mb-2 flex items-center">
+        <h2 className="text-sm font-semibold">
+          Unread messages ({data?.unread ?? unread.length})
+        </h2>
+        <button
+          type="button"
+          className="ml-auto text-xs text-brand hover:underline"
+          onClick={() => markRead.mutate({ all: true })}
+        >
+          Mark all read
+        </button>
+      </div>
+      <div className="divide-y divide-border overflow-hidden rounded-lg border border-border bg-surface">
+        {unread.slice(0, 10).map((n) => (
+          <NotificationRow
+            key={n.id}
+            n={n}
+            onOpen={(x) => {
+              markRead.mutate({ ids: [x.id] });
+              navigate(x.path);
+            }}
+          />
+        ))}
+      </div>
     </section>
   );
 }

@@ -5,7 +5,9 @@ import { RequireAuth } from "./layout/RequireAuth";
 import { AdminCaseTypes } from "./pages/admin/CaseTypes";
 import { AdminCustomFields } from "./pages/admin/CustomFields";
 import { AdminFieldSets } from "./pages/admin/FieldSets";
+import { AdminAuditLog } from "./pages/admin/AuditLog";
 import { AdminJobs } from "./pages/admin/Jobs";
+import { AdminRecycleBin } from "./pages/admin/RecycleBin";
 import { AdminRoles } from "./pages/admin/Roles";
 import { AdminSettings } from "./pages/admin/Settings";
 import { AdminStatuses } from "./pages/admin/Statuses";
@@ -70,6 +72,8 @@ export const router = createBrowserRouter([
       { path: "admin/field-sets", element: <AdminFieldSets /> },
       { path: "admin/case-types", element: <AdminCaseTypes /> },
       { path: "admin/jobs", element: <AdminJobs /> },
+      { path: "admin/recycle-bin", element: <AdminRecycleBin /> },
+      { path: "admin/audit-log", element: <AdminAuditLog /> },
       { path: "profile", element: <Profile /> },
       { path: "*", element: <Navigate to="/projects" replace /> },
     ],

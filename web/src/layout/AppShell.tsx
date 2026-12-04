@@ -19,10 +19,12 @@ import {
   Moon,
   PlayCircle,
   Plus,
+  ScrollText,
   Search,
   Settings,
   ShieldCheck,
   Sun,
+  Trash2,
   UserRound,
   Users,
 } from "lucide-react";
@@ -47,6 +49,7 @@ import { can } from "../lib/perms";
 import { applyTheme } from "../lib/theme";
 import { useCurrentProjectId } from "./currentProject";
 import { Logo } from "./Logo";
+import { NotificationBell } from "./NotificationBell";
 
 function SideLink({
   to,
@@ -306,6 +309,12 @@ export function AppShell() {
               <SideLink to="/admin/jobs" icon={Cog}>
                 Jobs
               </SideLink>
+              <SideLink to="/admin/recycle-bin" icon={Trash2}>
+                Recycle bin
+              </SideLink>
+              <SideLink to="/admin/audit-log" icon={ScrollText}>
+                Audit log
+              </SideLink>
             </div>
           </>
         )}
@@ -338,7 +347,8 @@ export function AppShell() {
               </MenuContent>
             </MenuRoot>
           )}
-          <div className="ml-auto">
+          <div className="ml-auto flex items-center gap-1">
+            <NotificationBell />
             <UserMenu me={me} />
           </div>
         </header>

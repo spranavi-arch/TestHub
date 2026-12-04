@@ -16,6 +16,7 @@ import {
 } from "../../api/hooks";
 import { CustomFieldsView } from "../../components/CustomFields";
 import type { Step, Suite } from "../../api/types";
+import { Comments } from "../../components/Comments";
 import { RichTextView } from "../../components/RichText";
 import { Button } from "../../components/ui/Button";
 import { FormError } from "../../components/ui/Field";
@@ -25,6 +26,7 @@ import { useToast } from "../../components/ui/Toast";
 import { formatDateTime, formatMinutes, timeAgo } from "../../lib/format";
 import { CaseFiles } from "./CaseFiles";
 import { PriorityBadge } from "./Priority";
+import { CompareModal } from "./VersionDiff";
 
 interface Props {
   caseId: string;
@@ -85,7 +87,7 @@ export function CaseDetailPane({
   onClose,
 }: Props) {
   const { data: testCase, isPending, error } = useCase(caseId);
-  const [tab, setTab] = useState<"details" | "history">("details");
+  const [tab, setTab] = useState<"details" | "comments" | "history">("details");
   const [confirmDelete, setConfirmDelete] = useState(false);
   const queryClient = useQueryClient();
   const toast = useToast();
@@ -161,7 +163,7 @@ export function CaseDetailPane({
         className="flex gap-4 border-b border-border px-5 text-sm"
         role="tablist"
       >
-        {(["details", "history"] as const).map((t) => (
+        {(["details", "comments", "history"] as const).map((t) => (
           <button
             key={t}
             role="tab"
@@ -174,7 +176,11 @@ export function CaseDetailPane({
                 : "border-transparent text-muted hover:text-fg",
             )}
           >
-            {t === "details" ? "Details" : `History (${testCase.version_no})`}
+            {t === "details"
+              ? "Details"
+              : t === "comments"
+                ? "Comments"
+                : `History (${testCase.version_no})`}
           </button>
         ))}
       </div>
@@ -260,6 +266,8 @@ export function CaseDetailPane({
               .
             </p>
           </div>
+        ) : tab === "comments" ? (
+          <Comments projectId={projectId} ownerType="case" ownerId={caseId} />
         ) : (
           <History caseId={caseId} current={testCase.version_no} />
         )}
@@ -296,12 +304,46 @@ export function CaseDetailPane({
 function History({ caseId, current }: { caseId: string; current: number }) {
   const { data: versions, isPending } = useVersions(caseId);
   const [open, setOpen] = useState<number | null>(null);
+  const [picked, setPicked] = useState<number[]>([]);
+  const [comparing, setComparing] = useState(false);
   if (isPending) return <Spinner className="size-5" />;
+  const toggle = (n: number) =>
+    setPicked((p) =>
+      p.includes(n) ? p.filter((x) => x !== n) : [...p, n].slice(-2),
+    );
+  const [from, to] = [...picked].sort((x, y) => x - y);
   return (
     <>
+      {(versions?.length ?? 0) > 1 && (
+        <div className="mb-3 flex items-center gap-3 text-sm">
+          <span className="text-muted">
+            {picked.length < 2
+              ? "Tick two versions to compare them."
+              : `Versions ${from} and ${to} selected.`}
+          </span>
+          <Button
+            size="sm"
+            variant="secondary"
+            className="ml-auto"
+            disabled={picked.length !== 2}
+            onClick={() => setComparing(true)}
+          >
+            Compare
+          </Button>
+        </div>
+      )}
       <ol className="space-y-1">
         {versions?.map((v) => (
-          <li key={v.version_no}>
+          <li key={v.version_no} className="flex items-center gap-1">
+            {(versions?.length ?? 0) > 1 && (
+              <input
+                type="checkbox"
+                className="ml-2 size-4 accent-brand"
+                aria-label={`Select version ${v.version_no} to compare`}
+                checked={picked.includes(v.version_no)}
+                onChange={() => toggle(v.version_no)}
+              />
+            )}
             <button
               onClick={() => setOpen(v.version_no)}
               className="flex w-full items-center gap-3 rounded-md px-2 py-2 text-left text-sm hover:bg-surface-2"
@@ -326,6 +368,14 @@ function History({ caseId, current }: { caseId: string; current: number }) {
       <p className="mt-3 text-xs text-muted">
         Versions can't be changed. Test runs show the version that was executed.
       </p>
+      {comparing && from !== undefined && to !== undefined && (
+        <CompareModal
+          caseId={caseId}
+          from={from}
+          to={to}
+          onClose={() => setComparing(false)}
+        />
+      )}
       {open !== null && (
         <VersionModal
           caseId={caseId}

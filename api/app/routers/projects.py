@@ -236,6 +236,10 @@ async def project_activity(
     db: AsyncSession = Depends(get_db),
     limit: int = Query(50, ge=1, le=200),
     before: datetime | None = Query(None, description="Return events older than this timestamp"),
+    actor_id: uuid.UUID | None = None,
+    entity_type: list[str] = Query(default_factory=list, description="Kinds of item, e.g. test_case, test_run"),
+    since: datetime | None = None,
+    until: datetime | None = None,
 ) -> list[ActivityOut]:
     query = (
         select(ActivityLog, User.name)
@@ -246,6 +250,14 @@ async def project_activity(
     )
     if before:
         query = query.where(ActivityLog.at < before)
+    if actor_id:
+        query = query.where(ActivityLog.actor_id == actor_id)
+    if entity_type:
+        query = query.where(ActivityLog.entity_type.in_(entity_type[:20]))
+    if since:
+        query = query.where(ActivityLog.at >= since)
+    if until:
+        query = query.where(ActivityLog.at < until)
     result = await db.execute(query)
     return [
         ActivityOut(

@@ -1,4 +1,5 @@
 from app.models.base import Base
+from app.models.collab import Comment, CommentMention, Notification
 from app.models.execution import Result, ResultStatus, RunCase, TestRun
 from app.models.fields import CustomField, FieldSet, FieldSetField, ImportMapping, Job
 from app.models.org import Invitation, Organization, Role, User
@@ -12,6 +13,8 @@ __all__ = [
     "ActivityLog",
     "Attachment",
     "Base",
+    "Comment",
+    "CommentMention",
     "CustomField",
     "FieldSet",
     "FieldSetField",
@@ -21,6 +24,7 @@ __all__ = [
     "Issue",
     "IssueEvent",
     "KeyCounter",
+    "Notification",
     "Organization",
     "Project",
     "ProjectMember",

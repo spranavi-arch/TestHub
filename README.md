@@ -123,11 +123,23 @@ Use two browser windows: your admin, and a private window for a Tester.
 5. **Admin › Settings › Create an issue for every Failed result** (off by default): each failure, single or bulk, then gets its own issue.
 6. **Requirements**: add one with an External ID and tags, then **Link test cases**. Its status follows the cases' latest results: Failed if any failed, Blocked if any blocked, Passed when all passed. A case can also link itself: put the requirement's key or External ID in **Advanced › References** on the case form.
 
+## Phase 2C: manual check (comments, notifications, recycle bin, audit log)
+
+Use two browsers: an admin, and a Tester on the same project.
+
+1. **Comments**: open a test case › **Comments**, type `@` and pick the Tester from the list (or type their full name and a space), then **Comment** (or Ctrl+Enter). A tagged person shows as a highlighted name; plain text isn't a tag. Runs (a **Comments** tab), issues (a **Comments** tab) and requirements (at the bottom of the panel) have the same thread. Replies go one level deep. Only the author edits; the author or an admin deletes.
+2. As the Tester: the **bell** in the top bar shows 1, and **My Work** shows **Unread messages**. The email is in Mailpit (http://localhost:8025), sent by the worker. Clicking the notification opens the case and marks it read; **Mark all read** clears the rest. The bell refreshes every 30 seconds.
+3. **Assignments**: creating a run assigned to someone, assigning cases in a run, and assigning an issue each send one notification. **Profile › Email notifications** turns the emails off per kind; the bell still shows them.
+4. **Version compare**: a case's **History** tab, tick two versions, **Compare**. Only changed fields are shown, with words removed and added marked.
+5. **Admin › Recycle bin**: delete a section, then **Restore** it; its cases come back. A case or section can't come back while its parent is still deleted (it says which to restore first). An External ID taken in the meantime is refused. **Delete for good** is refused for test cases used in a run: the run keeps them.
+6. **Admin › Audit log**: filter by person, action, project and dates; **Load more**; **Export CSV**.
+7. **Overview › Activity**: filter by person, kind of item and dates.
+
 ## Not built yet
 
 | Item | Comes in |
 |---|---|
-| Comments, notifications, recycle bin and restore, audit log (2C); project and run dashboards (2D). Emails are still sent directly; they move to the worker in 2C | Phase 2 |
+| Project and run dashboards (2D) | Phase 2 |
 | Global search | Later |
 | API tokens and `cli/` for automation results | Phase 3 |
 | SSO, Bicep files in `infra/` | Phase 4 / when an Azure account exists |

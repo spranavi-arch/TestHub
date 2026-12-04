@@ -34,6 +34,8 @@ class User(Base):
     locale: Mapped[str] = mapped_column(String, nullable=False, default="en")
     timezone: Mapped[str] = mapped_column(String, nullable=False, default="UTC")
     theme: Mapped[str] = mapped_column(String, nullable=False, default="system")
+    # {"email": {"mention": false, ...}}: notification emails a user turned off (default on).
+    preferences: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
     created_at: Mapped[datetime] = created_at_col()
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
