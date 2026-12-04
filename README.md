@@ -159,14 +159,35 @@ Use an admin and a Tester on the same project, with a couple of runs that have r
 
 TestHub has an MCP server at `/api/mcp`, so Claude Code can read and change TestHub for you. Claude acts as you: it can do only what your role allows, and everything it changes appears in the audit log under your name.
 
-1. In TestHub, open **Profile › API tokens › New token**. Choose *Read only* if Claude should only look things up, or *Read and write* if it should also create runs, record results and report issues. Copy the token.
-2. In a terminal, add the server to Claude Code. Put the token straight into the command; don't paste it into a chat:
+1. In TestHub, open **Profile › API tokens › Connect Claude**. It makes a token called "Claude Code" with read and write access for 90 days; switch it to *Read only* if Claude should only look things up. Then click **Create token and show setup**.
+2. Copy the command it shows and run it once in a terminal. It already contains your token and the right address, which is whatever address you opened TestHub on:
 
    ```
-   claude mcp add --transport http testhub http://localhost:5173/api/mcp --header "Authorization: Bearer <token>"
+   claude mcp add --transport http testhub http://localhost:5173/api/mcp --header "Authorization: Bearer thp_…"
    ```
 
+   Don't paste the token into a chat with Claude.
 3. Run `claude mcp list`. It should say `testhub: … ✓ Connected`.
+
+**For a team repository**, the **Team repo (.mcp.json)** tab gives a file to commit at the top of the repo. It holds no secret; the token comes from each person's environment:
+
+```json
+{
+  "mcpServers": {
+    "testhub": {
+      "type": "http",
+      "url": "http://localhost:5173/api/mcp",
+      "headers": { "Authorization": "Bearer ${TESTHUB_TOKEN}" }
+    }
+  }
+}
+```
+
+Each person saves their own token once:
+- Windows: `setx TESTHUB_TOKEN "thp_…"`
+- macOS/Linux: `export TESTHUB_TOKEN="thp_…"` in `~/.zshrc` or `~/.bashrc`
+
+They then open a new terminal, start Claude Code in the repo, and approve the testhub server. Claude Code fills in `${TESTHUB_TOKEN}` from the environment; this was checked with Claude Code 2.1 on 2026-12-04.
 
 Things to ask Claude:
 
@@ -180,8 +201,8 @@ Things to ask Claude:
 - "Mark every untested case in MM-R5 as passed", "Resolve MM-I3 with the comment 'fixed in 2.4'".
 - "Add Tess to Billing Portal as a Tester" or "Invite sam@example.com as a Tester on Matter Manager" (admins).
 
-Claude can do what you can do in the app (Phase 4A), using 68 tools:
-- **25 that only read:** projects, suites, cases and their history, runs and one case's results, failures, plans, issues, requirements, comments, members, activity, notifications, my work, statuses, and for admins the recycle bin and invitations.
+Claude can do what you can do in the app (Phase 4A), using 69 tools:
+- **26 that only read:** search across projects (Phase 4B), projects, suites, cases and their history, runs and one case's results, failures, plans, issues, requirements, comments, members, activity, notifications, my work, statuses, and for admins the recycle bin and invitations.
 - **35 that change things:**
   - suites, sections and cases, with every case field: type, estimate, custom fields by name, references, IDs, Automated, User story;
   - bulk edits and moves;
@@ -223,10 +244,19 @@ The claude.ai and Claude Desktop connectors need TestHub on a public HTTPS addre
 - CSV export adds *Automated* and *User story* columns. Import reads them back: Yes/No/True/False/Automated/Manual.
 - Searching for a user story's exact ID finds its cases.
 
+## Phase 4B: manual check (search and Connect Claude)
+
+1. Press **Ctrl K** (⌘K on a Mac), or click the search box at the top. Type a key such as `MM-R2` and press Enter: the run opens.
+2. Type a word such as "invoice". Results are grouped into test cases, runs, plans, issues, requirements and projects, at most 5 of each, from every project you can see. ↑/↓ move the selection, Enter opens it and Esc closes the box.
+   - Exact External IDs, Automation IDs, user stories and requirement External IDs are found too.
+   - With an empty box, **Recent** lists the last 8 things you opened from search.
+3. Sign in as a Tester and search the same word. There is no Requirements group, because the Tester role can't see requirements. Someone who isn't a member of a project never sees its items.
+4. In Claude Code ask "find anything about refunds". Claude uses the new `search` tool.
+5. **Profile › API tokens › Connect Claude**: follow the steps above; `claude mcp list` shows ✓ Connected. Try the **Team repo** tab with `TESTHUB_TOKEN` set.
+
 ## Not built yet
 | Item | Comes in |
 |---|---|
-| Help boxes, global search (Ctrl K), collapsible sidebar and phone layout | Phase 4B |
 | Reports and the PDF run report | Phase 4C and 4D |
 | Issue attachments, time and bulk delete; custom result statuses | Phase 4E |
 | Bicep files in `infra/`, backups, OAuth for claude.ai connectors | Phase 5 / when an Azure account exists |
@@ -235,6 +265,8 @@ The claude.ai and Claude Desktop connectors need TestHub on a public HTTPS addre
 These were decided against for now (2026-12-04) and may come back later:
 - A calendar of run deadlines, with an iCal feed for Outlook or Google Calendar.
 - Integrations: Azure DevOps (work items and bugs), importing Playwright, JUnit or CLI test results, Teams and Slack notifications, and webhooks.
+- A short help box at the top of every page that each person can close (dropped from 4B on 2026-12-04).
+- A collapsible sidebar and a phone layout, including a less cramped case table when the case detail pane is open (dropped from 4B on 2026-12-04).
 
 ## Moving to Azure later
 

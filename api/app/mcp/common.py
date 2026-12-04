@@ -16,7 +16,8 @@ with exactly their permissions.
 Keys: projects have short keys (MM). Test cases are MM-12, test runs MM-R3, issues MM-I3,
 requirements MM-Q4, test plans MM-P2. Projects, runs and people can also be named ("Matter Manager",
 "Sprint 4", "Tess" or an email). If a name matches more than one thing the tool lists the options:
-ask the user which one rather than guessing.
+ask the user which one rather than guessing. When the user describes something without a key or
+exact name ("the refund tests", "that login bug"), start with the search tool.
 
 Result statuses are named (Passed, Failed, Blocked, Retest, Untested by default; an organisation can
 rename them): call list_statuses if unsure. "The last run" of a project is its most recently created run.

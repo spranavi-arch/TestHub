@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.core.activity import changes, log_activity
-from app.core.permissions import ALL_PERMISSIONS, SEED_ROLES
+from app.core.permissions import SEED_ROLES, projects_with_permissions
 from app.core.seed import seed_org_defaults
 from app.core.security import (
     burn_password_check,
@@ -22,7 +22,7 @@ from app.core.security import (
 )
 from app.core.tenancy import AuthContext, get_current_user, get_db, require_session
 from app.db import get_system_db
-from app.models import Organization, Project, ProjectMember, Role, User
+from app.models import Organization, Role, User
 from app.schemas.auth import LoginIn, MeOut, MyProject, OrgOut, PasswordChange, ProfileUpdate, SignupIn, UserOut
 from app.schemas.common import make_initials
 
@@ -32,24 +32,10 @@ router = APIRouter(tags=["auth"])
 async def build_me(db: AsyncSession, user: User) -> MeOut:
     """Explicit org filters everywhere, so this is also safe on the owner-role session."""
     org = await db.scalar(select(Organization).where(Organization.id == user.org_id))
-    live = (Project.org_id == user.org_id, Project.deleted_at.is_(None))
-    if user.is_admin:
-        rows = (await db.scalars(select(Project).where(*live).order_by(Project.number))).all()
-        projects = [
-            MyProject(id=p.id, number=p.number, key=p.key, name=p.name, permissions=ALL_PERMISSIONS) for p in rows
-        ]
-    else:
-        result = await db.execute(
-            select(Project, Role.permissions)
-            .join(ProjectMember, ProjectMember.project_id == Project.id)
-            .join(Role, Role.id == ProjectMember.role_id)
-            .where(*live, ProjectMember.user_id == user.id)
-            .order_by(Project.number)
-        )
-        projects = [
-            MyProject(id=p.id, number=p.number, key=p.key, name=p.name, permissions=list(perms))
-            for p, perms in result.all()
-        ]
+    projects = [
+        MyProject(id=p.id, number=p.number, key=p.key, name=p.name, permissions=perms)
+        for p, perms in await projects_with_permissions(db, user)
+    ]
     return MeOut(
         app_name=settings.app_name,
         user=UserOut.model_validate(user),

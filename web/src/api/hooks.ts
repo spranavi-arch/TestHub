@@ -8,6 +8,7 @@ import { useMemo } from "react";
 import { api } from "./client";
 import type {
   ApiTokenInfo,
+  SearchResult,
   Activity,
   ExecutionMatrix,
   ProjectDashboard,
@@ -599,4 +600,14 @@ export const useTokens = () =>
   useQuery({
     queryKey: keys.tokens,
     queryFn: () => api<ApiTokenInfo[]>("/me/tokens"),
+  });
+
+export const useSearch = (q: string) =>
+  useQuery({
+    queryKey: ["search", q],
+    queryFn: () =>
+      api<SearchResult>(`/search?${new URLSearchParams({ q, limit: "5" })}`),
+    enabled: q.trim().length >= 2,
+    placeholderData: keepPreviousData,
+    staleTime: 10_000,
   });

@@ -50,6 +50,7 @@ import { applyTheme } from "../lib/theme";
 import { useCurrentProjectId } from "./currentProject";
 import { Logo } from "./Logo";
 import { NotificationBell } from "./NotificationBell";
+import { SearchPalette } from "./SearchPalette";
 
 function SideLink({
   to,
@@ -201,7 +202,20 @@ function UserMenu({ me }: { me: Me }) {
 export function AppShell() {
   const { data: me } = useMe();
   const [createOpen, setCreateOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
   const [currentId, setCurrentId] = useCurrentProjectId();
+
+  // Ctrl K / ⌘K opens search from anywhere.
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setSearchOpen(true);
+      }
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
   // A layout route can't see its children's params, so match the URL directly.
   const projectId = useMatch("/projects/:projectId/*")?.params.projectId;
 
@@ -323,17 +337,18 @@ export function AppShell() {
 
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="flex h-14 shrink-0 items-center gap-3 border-b border-border bg-surface px-5">
-          <div className="relative w-full max-w-md">
-            <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted" />
-            <input
-              disabled
-              placeholder="Search (coming soon)"
-              className="h-9 w-full cursor-not-allowed rounded-md border border-border bg-surface-2 pr-14 pl-9 text-sm placeholder:text-muted"
-            />
-            <kbd className="absolute top-1/2 right-2 -translate-y-1/2 rounded border border-border px-1.5 text-[10px] text-muted">
+          <button
+            type="button"
+            onClick={() => setSearchOpen(true)}
+            aria-keyshortcuts="Control+K Meta+K"
+            className="flex h-9 w-full max-w-md items-center gap-2 rounded-md border border-border bg-surface-2 px-3 text-left text-sm text-muted hover:border-brand/50"
+          >
+            <Search className="size-4 shrink-0" aria-hidden />
+            <span className="flex-1">Search…</span>
+            <kbd className="rounded border border-border px-1.5 text-[10px]">
               Ctrl K
             </kbd>
-          </div>
+          </button>
           {me.user.is_admin && (
             <MenuRoot>
               <MenuTrigger className="inline-flex h-9 items-center gap-1.5 rounded-md bg-brand px-3 text-sm font-medium text-on-brand hover:bg-brand-hover">
@@ -357,6 +372,11 @@ export function AppShell() {
         </main>
       </div>
       <CreateProjectModal open={createOpen} onOpenChange={setCreateOpen} />
+      <SearchPalette
+        open={searchOpen}
+        onOpenChange={setSearchOpen}
+        userId={me.user.id}
+      />
     </div>
   );
 }

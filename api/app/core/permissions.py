@@ -59,6 +59,23 @@ async def member_permissions(db: AsyncSession, user_id: uuid.UUID, project_id: u
     return list(perms) if perms is not None else None
 
 
+async def projects_with_permissions(db: AsyncSession, user: User) -> list[tuple[Project, list[str]]]:
+    """Every live project the user can open, with their permissions there, in project order.
+    Explicit org filter, so this is also safe on the owner-role session."""
+    live = (Project.org_id == user.org_id, Project.deleted_at.is_(None))
+    if user.is_admin:
+        rows = (await db.scalars(select(Project).where(*live).order_by(Project.number))).all()
+        return [(p, list(ALL_PERMISSIONS)) for p in rows]
+    result = await db.execute(
+        select(Project, Role.permissions)
+        .join(ProjectMember, ProjectMember.project_id == Project.id)
+        .join(Role, Role.id == ProjectMember.role_id)
+        .where(*live, ProjectMember.user_id == user.id)
+        .order_by(Project.number)
+    )
+    return [(p, list(perms)) for p, perms in result.all()]
+
+
 async def effective_permissions(db: AsyncSession, user: User, project_id: uuid.UUID) -> list[str] | None:
     if user.is_admin:
         return list(ALL_PERMISSIONS)

@@ -91,6 +91,8 @@ body {
   outline: 2px solid var(--color-brand);
   outline-offset: 2px;
 }
+/* For an input whose surrounding row shows focus instead (the search palette). */
+.focus-in-row:focus-visible { outline: none; }
 
 /* Rich text (TipTap editor and stored HTML). Kept compact: it sits inside forms and side panels. */
 .rt { font-size: 0.875rem; line-height: 1.55; overflow-wrap: anywhere; }

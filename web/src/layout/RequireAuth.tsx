@@ -21,7 +21,9 @@ export function RequireAuth({ children }: { children: ReactNode }) {
   if (error || !me) {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-3 text-center">
-        <p className="text-muted">Can't reach the server. Is the API running?</p>
+        <p className="text-muted">
+          Can't reach the server. Is the API running?
+        </p>
         <button className="text-brand underline" onClick={() => refetch()}>
           Try again
         </button>

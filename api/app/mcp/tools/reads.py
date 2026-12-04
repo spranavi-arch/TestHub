@@ -18,6 +18,21 @@ __all__: list[str] = []
 
 
 @mcp.tool(annotations=READ, structured_output=False)
+async def search(
+    query: Annotated[str, Field(min_length=2, max_length=200, description="Words, a key (MM-12, MM-R3) or an ID")],
+    ctx: Context,
+    limit: Annotated[int, Field(ge=1, le=20)] = 10,
+) -> str:
+    """Find test cases, runs, plans, issues, requirements and projects across every project you can
+    see, by words in their title or name, by key, or by External ID / Automation ID / user story."""
+    api = Api.from_ctx(ctx)
+    out = await api.get("/search", q=query, limit=limit)
+    if not out["groups"]:
+        return f'Nothing matches "{query}".'
+    return dump({g["kind"]: [f"{i['key']} {i['title']}" for i in g["items"]] for g in out["groups"]})
+
+
+@mcp.tool(annotations=READ, structured_output=False)
 async def list_projects(ctx: Context) -> str:
     """List the projects you are a member of, with their keys."""
     api = Api.from_ctx(ctx)

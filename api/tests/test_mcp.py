@@ -87,7 +87,7 @@ READS = {
     "list_projects", "project_summary", "search_cases", "get_case", "list_runs", "run_status", "run_cases",
     "failures", "list_issues", "get_issue", "list_requirements", "get_requirement", "my_work", "list_statuses",
     "list_suites", "case_history", "get_run_case", "list_plans", "get_plan", "list_comments", "project_members",
-    "recent_activity", "my_notifications", "list_recycle_bin", "list_invites",
+    "recent_activity", "my_notifications", "list_recycle_bin", "list_invites", "search",
 }
 WRITES = {
     "create_case", "update_case", "bulk_update_cases", "create_suite", "update_suite", "create_section",
@@ -251,6 +251,10 @@ async def test_what_failed_in_the_last_run(client, proj):  # noqa: F811
         cases = await call_json(c, "run_cases", run="Sprint 2", project="MM", status="untested")
         assert [x["key"] for x in cases["cases"]] == ["MM-2"]
 
+        anywhere = await call_json(c, "search", query="invoice")
+        assert anywhere == {"case": ["MM-3 Send invoice"]}, anywhere
+        err, text = await call(c, "search", query="zzzz")
+        assert not err and text == 'Nothing matches "zzzz".'
         found = await call_json(c, "search_cases", project="MM", query="invoice")
         assert [x["key"] for x in found["cases"]] == ["MM-3"] and found["cases"][0]["section"] == "Billing / Invoices"
         detail = await call_json(c, "get_case", key="mm-1")

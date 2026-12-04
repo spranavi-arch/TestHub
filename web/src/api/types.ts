@@ -822,3 +822,23 @@ export interface ApiTokenInfo {
 export interface ApiTokenCreated extends ApiTokenInfo {
   token: string;
 }
+
+// ------------------------------------------------------------------ search (Ctrl K)
+export type SearchKind =
+  "case" | "run" | "plan" | "issue" | "requirement" | "project";
+
+export interface SearchItem {
+  kind: SearchKind;
+  id: string;
+  key: string;
+  title: string;
+  project_id: string;
+  project_key: string;
+  /** Where the web app opens it. */
+  path: string;
+}
+
+export interface SearchResult {
+  query: string;
+  groups: { kind: SearchKind; items: SearchItem[] }[];
+}
