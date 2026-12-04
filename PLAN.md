@@ -50,7 +50,7 @@ Tuskr has 14 feature areas. Each one below lists the behaviours we need to match
 - **Estimated time** per case. The default comes from global settings. It feeds workload charts and planned vs actual reporting.
 - **Type** (admin-defined list), **priority**, **custom fields**, **field set**.
 - **CSV import and export**, with column mapping, to move cases in from spreadsheets and other tools.
-- **External ID** and **Automation ID** per case, each unique within the project. The Automation ID is what Playwright results are matched on in Phase 3.
+- **External ID** and **Automation ID** per case, each unique within the project. The Automation ID is kept for automation results once integrations are picked up again (not planned yet).
 - **Files:** attachments on a case (up to 20, 25 MB each). Not versioned.
 - **References:** links to requirements and external IDs (e.g. Jira keys) for traceability.
 - **Editor:** pick suite and section, creating either from the form; Reset; Save & Add Another.
@@ -203,7 +203,7 @@ We build a single **FastAPI** service on **Azure Container Apps**, with a queue-
 | Queue and worker | A `jobs` table in Postgres, claimed with `FOR UPDATE SKIP LOCKED`, and one worker container | No extra service to pay for or run; a job is saved in the same transaction as the change that caused it. Decided 2026-12-03 instead of Azure Service Bus, which is only worth it at far higher volume (swap the `enqueue()` adapter if that day comes) |
 | Files | Azure Blob Storage with SAS upload URLs | Browser uploads straight to storage |
 | Cache | Azure Cache for Redis | Dashboard caching and API rate limits |
-| Auth | Sessions + hashed API tokens; SAML in Phase 4 | Same API for UI and automation |
+| Auth | Sessions + hashed API tokens (Phase 3); SSO later | Same API for UI and automation |
 | PDF | Playwright (headless Chromium) in the worker | Reports reuse the web UI's chart components |
 | AI | LangGraph agent + LiteLLM proxy | Model choice stays open |
 | Email | Azure Communication Services | Notifications and invites |
@@ -299,30 +299,32 @@ The UI, the CLI and the AI assistant all use one versioned API under `/api/v1`. 
 
 ## 8. Step-by-step build plan
 
-The plan has **five phases over 24 weeks**. Each phase ends at a gate with clear exit criteria. Estimates assume 2 backend engineers, 1 frontend engineer, and part-time design and QA; adjust them to the real team. A phase starts only after the previous gate passes. The numbered steps below are the work inside each phase, in build order.
+The plan has **six phases** (re-planned 2026-12-04, see below). Each phase ends at a gate with clear exit criteria. Estimates assume 2 backend engineers, 1 frontend engineer, and part-time design and QA; adjust them to the real team. A phase starts only after the previous gate passes. The numbered steps below are the work inside each phase, in build order.
 
 | Phase | Weeks | Gate |
 |---|---|---|
 | 0. Foundations | 1–2 | A: sign up, project, invite with role, roles enforced |
 | 1. Core MVP | 3–8 | B: internal pilot regression cycle |
 | 2. Depth | 9–14 | C: a second internal team runs a full cycle with Phase 2 features |
-| 3. Integrate and report | 15–19 | D: CI results in, Azure DevOps bug out |
-| 4. AI and enterprise | 20–24 | E: GA |
+| 3. API tokens and MCP | 1–2 | D: Claude Code reads and changes TestHub within the user's permissions |
+| 4. Reports and product gaps | 4–5 | E: reports, PDF, search, help boxes in use by the QA team |
+| 5. Go live | 2–3 | F: hosted on Azure, backed up, load-tested, connector in claude.ai |
 
-### Status (as of 2026-12-03)
+### Status (as of 2026-12-04)
 
 | Phase | Status |
 |---|---|
 | 0. Foundations | **Done.** Gate A passed on 2026-12-03: 55 API tests, plus browser checks of the full invite flow and of adding a member to a second project with a different role. |
 | 1. Core MVP | **In progress** (started 2026-12-03), in three slices: 1A repository and CSV import (**done**, commit 4126f67), 1B runs and execution (**done**, commit bb707f1; adds the Trend column, result files, Admin › Statuses and Settings), 1C run dashboard, My Work, onboarding questions and checklist, master–detail Roles, editing pending invites (**done**, commit 4ac613a; Gate B rehearsal passes in the browser). Gate B with the QA team runs alongside Phase 2. |
 | 2. Depth | **Done** (2026-12-03 to 2026-12-04), in four slices: 2A fields and data (worker, custom fields, field sets, case types, CSV export, full import wizard; **done**, commit 13e1f13), 2B plans, issues and requirements (plans with their own Test Plans sidebar item, slim issues with auto-create setting, requirements, case References; **done**), 2C collaboration and housekeeping (comments with @mentions, notifications in-app and by email with per-kind email settings, version compare, recycle bin restore and purge, audit log with CSV export, activity filters; **done**), 2D dashboards (project Dashboard with tiles, charts with table views and an execution matrix; richer run dashboard, Details tab and section filter; **done**). |
-| 3–4 | Not started. |
+| 3. API tokens and MCP | **Built, awaiting review** (2026-12-04), in two slices: 3A API tokens (Profile › API tokens, read-only or read-and-write, 30/90/365-day expiry, revoke, last used, 600 requests a minute, API docs at /api/docs with Authorize; **built**), 3B MCP server at /api/mcp (official Python MCP SDK 2.3, stateless streamable HTTP, 14 read and 7 write tools that call the REST API as the token's owner, no delete tools; **built**). Gate D passed in real Claude Code on 2026-12-04: it named the right two failures in the last run, created a Billing run assigned to Tess, and a Tester's token was refused the run. |
+| 4–5 | Not started. |
 
 **How Phase 0 differs from the steps below:**
 - It runs locally in Docker, because there is no Azure account yet: Postgres, Redis, Azurite (blob storage) and Mailpit (email). Moving to Azure means changing `.env` values only; see README.
 - Deferred to the phase that first needs them:
   - The background worker: added in slice 2A as a Postgres-backed job queue (a `jobs` table and one `worker` container; no Service Bus). It runs large CSV imports, sends all emails (invites and notifications, since 2C) and removes purged attachment files.
-  - `cli/`: Phase 3.
+  - `cli/`: dropped for now (no integrations, 2026-12-04).
   - `infra/` Bicep and CI/CD: when an Azure account exists.
 
 **Carried into Phase 1 (small Phase 0 follow-ups):**
@@ -364,32 +366,42 @@ The plan has **five phases over 24 weeks**. Each phase ends at a gate with clear
 7. Requirements: CRUD, tags, External ID, case linking, derived status, trend indicator. A **References** field on test cases (comma-separated requirement or ticket IDs) links them from the case form.
 8. Comments with @mentions, in-app and email notifications, the project activity stream.
 9. Version history view and diff for cases. Recycle bin restore. Audit log viewer.
-10. Dashboards (slice 2D, added 2026-12-03 after reviewing Tuskr's screens): a project Dashboard that replaces Overview (tiles for cases, runs and % complete; progress per status over time; status breakdown; work distribution; planned vs actual time; an execution matrix over recent runs; failure rate per suite; activity). The run dashboard gains status tiles that filter the case list, a Details tab, a status breakdown, failure rate per suite and run activity. The run page gets a section filter. Gating (decided 2026-12-04): the project Dashboard needs Dashboard › View; without it the same page shows a simple overview (my open work in this project, members, activity). The run dashboard stays open to anyone who can see the run, and other people's time stays hidden without Dashboard › View. The execution matrix shows the last 10 runs and at most 200 cases, failing cases first, with a suite filter and a failing-only toggle. Charts use one axis each and every chart has a table view. Email, Export and Share of dashboards wait for Phase 3 reports.
+10. Dashboards (slice 2D, added 2026-12-03 after reviewing Tuskr's screens): a project Dashboard that replaces Overview (tiles for cases, runs and % complete; progress per status over time; status breakdown; work distribution; planned vs actual time; an execution matrix over recent runs; failure rate per suite; activity). The run dashboard gains status tiles that filter the case list, a Details tab, a status breakdown, failure rate per suite and run activity. The run page gets a section filter. Gating (decided 2026-12-04): the project Dashboard needs Dashboard › View; without it the same page shows a simple overview (my open work in this project, members, activity). The run dashboard stays open to anyone who can see the run, and other people's time stays hidden without Dashboard › View. The execution matrix shows the last 10 runs and at most 200 cases, failing cases first, with a suite filter and a failing-only toggle. Charts use one axis each and every chart has a table view. Email, Export and Share of dashboards wait for Phase 4 reports.
 
 **Gate C (internal, decided 2026-12-03):** a second internal team, or a second project, runs a full cycle using custom fields, a plan, issues from results, requirements and comments. External beta waits until TestHub is offered outside the team.
 
-### Phase 3: Integrate and report (weeks 15–19)
-1. Publish the REST API with token auth, OpenAPI docs and rate limits.
-2. Webhooks: events, signed payloads, the background worker with retries, the attempt log, manual retry, auto-deactivate, email to admins on failure, the `issueIds` response.
-3. JUnit import endpoint plus the npm CLI `import-junit-xml`, with the rules JSON and email on completion.
-4. Playwright and Cypress reporters that wrap the CLI.
-5. Native Azure DevOps integration: a failed result creates a Bug work item, linked both ways. Slack too. Webhook recipe docs for Jira, GitHub, GitLab, Linear and Teams.
-6. Report builder: bar, line, pie, tabular, execution matrix, traceability matrix, failure rate, filters, saved reports.
-7. PDF run status report, rendered by a worker job.
-8. Global reports across projects.
+**Re-planned 2026-12-04:** no tool integrations for now (Azure DevOps, Playwright and JUnit import, the CLI, Teams and Slack, webhooks), and no AI assistant (including AI Analyze on requirements). Instead, TestHub connects to Claude through an MCP server. The earlier Phase 3 and 4 lists are replaced by the three phases below.
 
-**Gate D:** a CI pipeline pushes Playwright results into a run, and a failed result creates an Azure DevOps Bug.
+### Phase 3: API tokens and MCP (about 1–2 weeks)
+1. **3A API tokens:** personal tokens in Profile (read-only or read-write, expiry, revoke, last used), accepted as `Authorization: Bearer` on the API; API docs pages; rate limits in Redis.
+2. **3B MCP server:** a streamable-HTTP `/api/mcp` endpoint on the API, using the official Python MCP SDK. Tools call the same code and permission checks as the web app, so Claude can do only what the token's owner can do, and its changes are audited under that person. Read tools (projects, cases, runs, results, issues, requirements, dashboard numbers) and write tools (create or update cases, create runs, assign, add results, create issues, comment); no delete tools. Setup steps for Claude Code.
 
-### Phase 4: AI and enterprise (weeks 20–24)
-1. AI assistant: a LangGraph agent behind `/ai/chat`, tools mapped to API endpoints, run under the caller's permissions, routed through LiteLLM. Covers create cases, bulk modify, smart runs, and analysis with charts.
-2. AI Analyze on requirements: coverage gaps from the requirement text and its linked cases.
-3. SAML SSO with enforced login.
-4. Custom result statuses using the slot model.
-5. Client portal: external users with read-only result and report access.
-6. Timesheets with approval steps, the shareable calendar, multilingual UI (i18n keys from day one).
-7. Hardening: load test with 100k cases and 1M results, a security review, backups and restore drill, the status page.
+**Gate D:** from Claude Code, ask what failed in a project's last run and create and assign a run; answers match the web app, and a Tester's token is refused writes its role doesn't allow.
 
-**Gate E (GA):** billing live, SOC 2 controls in place, migration import from TestRail and Tuskr CSV exports.
+### Phase 4: Reports and product gaps (about 4–5 weeks)
+1. Reports: builder (bar, line, table), saved reports with filters, failure-rate (flaky) report, traceability matrix, cross-project reports, the Reports permission. MCP gains report tools.
+2. PDF run status report, rendered by the worker.
+3. Global search (Ctrl K).
+4. Issues: attachments, estimate and time spent, bulk delete.
+5. Custom result statuses by activating spare slots.
+6. Shareable calendar of run deadlines.
+7. Collapsible sidebar and a phone-friendly layout.
+8. **Help boxes (added 2026-12-04):** a short, basic explanation box at the top of every page about the features on that page, which each person can dismiss (remembered per person, with a way to show them again).
+
+**Gate E:** the QA team uses reports, the PDF and search in a real cycle.
+
+### Phase 5: Go live (about 2–3 weeks; needs an Azure account and the owner's OK)
+1. Azure infrastructure files (Bicep) and CI/CD from GitHub.
+2. Backups with a restore drill, a load test (100k cases, 1M results), a security review.
+3. OAuth 2.1 for the MCP server, so claude.ai and Claude Desktop can add TestHub as a custom connector (they need a public HTTPS URL and an OAuth sign-in).
+4. Admin controls for API tokens (added 2026-12-04): an admin page listing everyone's tokens with revoke; an organisation setting to turn API tokens or MCP off, or allow only read-only tokens; a maximum token lifetime. The security review checks that the Authorization header is never logged.
+5. Team setup for Claude Code: a `.mcp.json` the QA team can commit, with the deployed URL and `Bearer ${TESTHUB_TOKEN}` so each person uses their own token from their environment.
+
+**Decision needed before go-live:** whether TestHub is public on the internet or reachable only inside the company network or VPN. claude.ai and Claude Desktop connectors call TestHub from Anthropic's servers, so they work only if it is public; Claude Code works either way, because it runs on each person's machine.
+
+**Gate F:** TestHub runs on Azure and the claude.ai connector works.
+
+**Later, only if needed:** client portal, timesheets, multilingual UI, Microsoft SSO, billing, import from TestRail or Tuskr, and the dropped integrations.
 
 ---
 
@@ -416,7 +428,7 @@ The plan has **five phases over 24 weeks**. Each phase ends at a gate with clear
 ### Open decisions
 - Product name and whether it is internal-only or sold.
 - ~~Should a Failed result auto-create an issue by default, or only when a setting is on?~~ Decided 2026-12-03: an org setting, off by default.
-- ~~Native Jira integration in Phase 3, or webhook recipe only?~~ Decided 2026-12-03: Azure DevOps is native (our team's tracker); Jira is a webhook recipe.
+- ~~Native Jira integration in Phase 3, or webhook recipe only?~~ Decided 2026-12-03: Azure DevOps is native (our team's tracker); Jira is a webhook recipe. Superseded 2026-12-04: no integrations for now; Claude connects through MCP.
 - Single shared database with RLS, or a database per large tenant?
 - Pricing model: free tier limits and per-seat price.
 

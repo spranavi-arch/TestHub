@@ -11,3 +11,4 @@ azure-storage-blob>=12.24
 aiosmtplib>=3.0
 nh3>=0.2.18
 python-multipart>=0.0.18
+mcp==2.3.0

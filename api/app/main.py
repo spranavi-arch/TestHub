@@ -6,11 +6,13 @@ from fastapi.openapi.utils import get_openapi
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
+from starlette.routing import Route
 
 from app.config import settings
 from app.core.security import get_redis
 from app.core.storage import ensure_storage
 from app.db import system_engine
+from app.mcp.server import endpoint as mcp_endpoint
 from app.routers import (
     admin_data,
     attachments,
@@ -47,7 +49,8 @@ async def lifespan(_: FastAPI):
         await ensure_storage()
     except Exception:  # the API still starts; attachment calls fail until storage is reachable
         log.warning("Blob storage is not reachable yet; attachments will fail until it is.", exc_info=True)
-    yield
+    async with mcp_endpoint.running():
+        yield
 
 
 API_DESCRIPTION = """The same API the TestHub web app uses.
@@ -123,6 +126,8 @@ api.include_router(project_dashboard.router)
 api.include_router(tokens.router)
 api.add_api_route("/health", health, methods=["GET"], tags=["health"])
 app.include_router(api)
+# MCP server for Claude (streamable HTTP; needs an API token). See README "Connect Claude".
+app.router.routes.append(Route("/api/mcp", mcp_endpoint))
 
 
 def custom_openapi() -> dict:

@@ -147,13 +147,53 @@ Use an admin and a Tester on the same project, with a couple of runs that have r
 6. A run's **Details** tab: description, test plan (a link), how cases were chosen, who created it, lock state.
 7. The run's Cases tab has a **Section** filter (grouped by suite). Status, assignee, section and *Assigned to me* filters are in the URL, so a filtered list can be shared as a link.
 
-## Not built yet
+## Phase 3A: manual check (API tokens)
 
+1. **Profile › API tokens › New token**: name it, pick *Read only* or *Read and write* and an expiry (30, 90 or 365 days). The token is shown once; **Copy** it. The list shows the name, the first characters, access, last used and expiry, never the token itself.
+2. Use it: `curl -H "Authorization: Bearer <token>" http://localhost:5173/api/v1/me`. A read-only token gets 403 on anything that changes data. It can do only what your role allows.
+3. **Revoke** stops it straight away (401). Deactivating a person stops all their tokens.
+4. API docs: http://localhost:5173/api/docs. Click **Authorize**, paste a token, then *Try it out* on any call.
+5. **Admin › Audit log** shows tokens created and revoked. Tokens can't create or revoke tokens or change the password; that needs a signed-in browser. Each token may make 600 requests a minute (then 429).
+
+## Connect Claude (MCP)
+
+TestHub has an MCP server at `/api/mcp`, so Claude Code can read and change TestHub for you. Claude acts as you: it can do only what your role allows, and everything it changes appears in the audit log under your name.
+
+1. In TestHub, open **Profile › API tokens › New token**. Choose *Read only* if Claude should only look things up, or *Read and write* if it should also create runs, record results and report issues. Copy the token.
+2. In a terminal, add the server to Claude Code. Put the token straight into the command; don't paste it into a chat:
+
+   ```
+   claude mcp add --transport http testhub http://localhost:5173/api/mcp --header "Authorization: Bearer <token>"
+   ```
+
+3. Run `claude mcp list`. It should say `testhub: … ✓ Connected`.
+
+Things to ask Claude:
+
+- "What failed in the last run of Matter Manager?"
+- "What's assigned to me?" or "How far along is MM-R4?"
+- "Create a run of the Billing suite called Billing retest and assign it to Tess."
+- "Mark MM-12 as failed in MM-R4 with the comment 'total excludes tax', and report an issue for it."
+- "Which requirements in Matter Manager have failing tests?"
+
+Claude has 14 tools that only read (projects, cases, runs, failures, issues, requirements, my work, statuses) and 7 that write (create and edit cases, create runs, assign cases, record results, report issues, comment). None of them delete anything. Claude Code asks before it uses a write tool unless you have allowed that tool.
+
+The claude.ai and Claude Desktop connectors need TestHub on a public HTTPS address with OAuth sign-in. That comes in Phase 5.
+
+## Phase 3B: manual check (Claude over MCP)
+
+1. Create a read-only token and connect Claude Code as above. Ask "what failed in the last run of Matter Manager?" Compare the answer with that run's **Cases** tab filtered to *Failed*.
+2. Ask Claude to create a run. With the read-only token it is refused, and the refusal says to make a read-and-write token.
+3. With a read-and-write token, ask "create a run of the Billing suite and assign it to Tess". The run appears in **Test Runs** with every Billing case assigned to Tess. **Admin › Audit log** shows it under your name.
+4. Connect with a Tester's token and ask for a run. TestHub refuses it, because the Tester role has no Test runs › Edit permission.
+5. Give a name that matches more than one run (for example "Sprint"). Claude lists the matching runs and asks which one you mean.
+6. Without a token: `curl -i -X POST http://localhost:5173/api/mcp` returns 401 with `WWW-Authenticate: Bearer`.
+
+## Not built yet
 | Item | Comes in |
 |---|---|
-| Global search | Later |
-| API tokens and `cli/` for automation results | Phase 3 |
-| SSO, Bicep files in `infra/` | Phase 4 / when an Azure account exists |
+| Reports, PDF run report, global search, help boxes | Phase 4 |
+| Bicep files in `infra/`, backups, OAuth for claude.ai connectors | Phase 5 / when an Azure account exists |
 
 ## Moving to Azure later
 
