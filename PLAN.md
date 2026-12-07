@@ -190,7 +190,7 @@ These nine rules are easy to miss and change how the product feels. Each needs a
 
 ## 5. Architecture and tech stack
 
-We build a single **FastAPI** service on **Azure Container Apps**, with a queue-driven worker for slow jobs and a **LangGraph** agent for AI. This reuses the stack the Lexee team already runs, so there is little new infrastructure to learn.
+We build a single **FastAPI** service on **Azure Container Apps**, with a queue-driven worker for slow jobs; Claude connects through an MCP server. This reuses the stack the Lexee team already runs, so there is little new infrastructure to learn.
 
 - The web app, CLI and AI assistant all call the same API, so permissions are enforced in one place.
 - Webhooks, CSV and JUnit imports, PDF reports and email run in the worker, keeping API responses fast.
@@ -204,9 +204,9 @@ We build a single **FastAPI** service on **Azure Container Apps**, with a queue-
 | Files | Azure Blob Storage with SAS upload URLs | Browser uploads straight to storage |
 | Sessions and rate limits | Postgres (`sessions` table; a per-minute counter on `api_tokens`) | Decided 2026-12-07: Redis removed. One service fewer to run and pay for (no Azure Cache for Redis), and sign-ins survive restarts. Writes are throttled to at most one a minute per browser. |
 | Auth | Sessions + hashed API tokens (Phase 3); SSO later | Same API for UI and automation |
-| PDF | Playwright (headless Chromium) in the worker | Reports reuse the web UI's chart components |
-| AI | LangGraph agent + LiteLLM proxy | Model choice stays open |
-| Email | Azure Communication Services | Notifications and invites |
+| PDF | WeasyPrint in the worker (decided 2026-12-04; Playwright rejected) | HTML template rendered to PDF, no browser needed |
+| AI | Claude through the MCP server (re-planned 2026-12-04; no built-in AI assistant) | People use Claude Code, later Claude Desktop and claude.ai, with their own permissions |
+| Email | SendGrid over SMTP (decided 2026-12-07: the company already uses it in another project) | Notifications and invites. TestHub gets its own restricted API key (Mail Send only), a verified sender on the company domain, and click tracking off so invite links reach people unchanged. No code change: only the `SMTP_*` settings |
 | Observability | Log Analytics + Grafana | Existing dashboards and alerts |
 | CLI | Node + TypeScript npm package | Matches how JS test frameworks install tools |
 
@@ -308,7 +308,7 @@ The plan has **six phases** (re-planned 2026-12-04, see below). Each phase ends 
 | 2. Depth | 9–14 | C: a second internal team runs a full cycle with Phase 2 features |
 | 3. API tokens and MCP | 1–2 | D: Claude Code reads and changes TestHub within the user's permissions |
 | 4. Claude parity, reports and product gaps | 4–5 | E: overview, CSV export, PDF and search in use by the QA team |
-| 5. Go live | 2–3 | F: hosted on Azure, backed up, load-tested, connector in claude.ai |
+| 5. Go live | 3–4 | F: hosted on Azure (public, protected by sign-in), backed up, load-tested, connector in claude.ai |
 
 ### Status (as of 2026-12-04)
 
@@ -319,7 +319,7 @@ The plan has **six phases** (re-planned 2026-12-04, see below). Each phase ends 
 | 2. Depth | **Done** (2026-12-03 to 2026-12-04), in four slices: 2A fields and data (worker, custom fields, field sets, case types, CSV export, full import wizard; **done**, commit 13e1f13), 2B plans, issues and requirements (plans with their own Test Plans sidebar item, slim issues with auto-create setting, requirements, case References; **done**), 2C collaboration and housekeeping (comments with @mentions, notifications in-app and by email with per-kind email settings, version compare, recycle bin restore and purge, audit log with CSV export, activity filters; **done**), 2D dashboards (project Dashboard with tiles, charts with table views and an execution matrix; richer run dashboard, Details tab and section filter; **done**). |
 | 3. API tokens and MCP | **Built, awaiting review** (2026-12-04), in two slices: 3A API tokens (Profile › API tokens, read-only or read-and-write, 30/90/365-day expiry, revoke, last used, 600 requests a minute, API docs at /api/docs with Authorize; **built**), 3B MCP server at /api/mcp (official Python MCP SDK 2.3, stateless streamable HTTP, 14 read and 7 write tools that call the REST API as the token's owner, no delete tools; **built**). Gate D passed in real Claude Code on 2026-12-04: it named the right two failures in the last run, created a Billing run assigned to Tess, and a Tester's token was refused the run. |
 | 4. Claude parity, reports and product gaps | **In progress** (started 2026-12-04), in five slices: 4A Claude parity (**done 2026-12-04**, with the Automated and User story case fields), 4B global search and Connect Claude (**done 2026-12-04**), 4C overview, automation and CSV export (**done 2026-12-04**), 4D PDF run report and fewer Claude tools (**done 2026-12-04**), 4E issues and custom statuses (**done 2026-12-04**). |
-| 5. Go live | Not started. |
+| 5. Go live | 5A done 2026-12-07. Re-planned 2026-12-07 in five slices: 5A ready for the internet, 5B production setup, 5C automatic tests and releases, 5D first deployment, 5E Claude Desktop and claude.ai. |
 
 **How Phase 0 differs from the steps below:**
 - It runs locally in Docker, because there is no Azure account yet: Postgres, Azurite (blob storage) and Mailpit (email). Redis was used for sessions until 2026-12-07, when it was removed. Moving to Azure means changing `.env` values only; see README.
@@ -438,16 +438,41 @@ The plan has **six phases** (re-planned 2026-12-04, see below). Each phase ends 
 
 **Gate E:** the QA team uses the overview, CSV exports, the PDF and search in a real cycle.
 
-### Phase 5: Go live (about 2–3 weeks; needs an Azure account and the owner's OK)
-1. Azure infrastructure files (Bicep) and CI/CD from GitHub.
-2. Backups with a restore drill, a load test (100k cases, 1M results), a security review.
-3. OAuth 2.1 for the MCP server, so claude.ai and Claude Desktop can add TestHub as a custom connector (they need a public HTTPS URL and an OAuth sign-in).
-4. Admin controls for API tokens (added 2026-12-04): an admin page listing everyone's tokens with revoke; an organisation setting to turn API tokens or MCP off, or allow only read-only tokens; a maximum token lifetime. The security review checks that the Authorization header is never logged.
-5. ~~Team setup for Claude Code~~: done early in 4B (Connect Claude and the team `.mcp.json`). At go-live, only the URL changes to the deployed address.
+### Phase 5: Go live (about 3–4 weeks; needs an Azure subscription and the owner's OK)
 
-**Decision needed before go-live:** whether TestHub is public on the internet or reachable only inside the company network or VPN. claude.ai and Claude Desktop connectors call TestHub from Anthropic's servers, so they work only if it is public; Claude Code works either way, because it runs on each person's machine.
+**Decided 2026-12-07:** TestHub is used internally only, but it is **public on the internet, protected by sign-in** (option C). People reach it from the office, from home and from phones without a VPN, and Claude Desktop and claude.ai connectors can work. The other options were an office-IP allowlist (A) and VPN-only (B). Because the sign-in page is public, the app is hardened first (5A). Email goes through **SendGrid** (decided 2026-12-07).
 
-**Gate F:** TestHub runs on Azure and the claude.ai connector works.
+**5A Ready for the internet: done 2026-12-07** (built and tested locally; 14 new API tests, browser check 31/31):
+1. **Two fixed organisations, locally and when deployed, each with a built-in admin** (a shared login, not a mailbox): **cloudlex** with admin@cloudlex.com for the QA team, and **cloudlex-dev** with devadmin@cloudlex.com for developers. When the API starts it creates whatever is missing (under a Postgres advisory lock), using `ORG_ADMIN_PASSWORD` / `DEV_ORG_ADMIN_PASSWORD` from `.env` (Key Vault when deployed). The first sign-in forces a password change. Nobody can demote, deactivate or send a reset link to a built-in admin, and Forgot password never emails it. If its password is lost, the only recovery is `python -m app.admin_cli reset-builtin-password [--email …]` on the server. **Public sign-up is off** (`ALLOW_SIGNUP`, on only in tests). An email belongs to one organisation; developers who need both use `name+dev@cloudlex.com`. Locally, the old "cloudlex" org became cloudlex-dev (MM and IM kept), and the 44 other test orgs were deleted.
+2. **Sign-in attempt limits:** 10 wrong passwords lock an account for 15 minutes (audited, the person is emailed, an admin can **Unlock**). 30 failures per IP per 15 minutes, counting unknown emails. The IP comes from the connection; 5B must turn on uvicorn `--proxy-headers` behind Azure's ingress.
+3. **Password rules:** at least 10 characters, not one of 9,159 common passwords (bundled from SecLists and the NCSC list, no outside call), and not containing the email name. Existing passwords keep working.
+4. **Forgot password:** always the same reply; a one-time link valid 1 hour, at most 3 per hour; it ends every other session. Admins can **Send reset link** (24 hours), and never see the link.
+5. **Security headers** on every API response (nosniff, no framing, referrer and permissions policies, a strict CSP except `/api/docs`, HSTS when cookies are secure). Outside `local`, the API refuses to start if cookies aren't secure, sign-up is on, or `WEB_URL` isn't https. The web app's own CSP goes in the 5B web server config.
+6. **Admin controls for API tokens:** Admin › API tokens lists everyone's tokens, with revoke. Admin › Settings can turn tokens off, turn Claude (MCP) off, allow read-only tokens only, and set a maximum lifetime of 30, 90 or 365 days. Tokens of deactivated people no longer work. Nothing logs passwords, cookies or the Authorization header.
+
+**5B Production setup** (about 1 week; files written locally, nothing created in Azure without the owner's OK):
+1. **Production images:** the web app built into static files and served by a small web server, which also forwards `/api` to the API; the API image without auto-reload.
+2. **Database migrations** run once per release as a separate step, not each time an API copy starts.
+3. **Bicep files in `infra/`:** container registry; a Container Apps environment with three apps (web and API with public HTTPS, the worker with no address and always one copy running); PostgreSQL Flexible Server with automatic backups; Blob Storage (browser uploads through short-lived links); Key Vault for secrets, read by the apps through a managed identity; Log Analytics with alerts.
+4. **Email:** SendGrid over SMTP, with a TestHub-only API key (Mail Send only), a verified company sender, and click and open tracking off.
+5. **Custom domain** (for example `testhub.yourcompany.com`) with a free Azure-managed HTTPS certificate.
+6. **Optional, decided later:** a web application firewall (Azure Front Door, about $35+ a month).
+
+**5C Automatic tests and releases** (2–3 days):
+1. GitHub Actions runs the API tests and the web type-check and build on every push.
+2. A release workflow builds the images, runs migrations, then deploys a new revision, after a manual approval. GitHub signs in to Azure without a stored password (OIDC). A bad release is rolled back by switching to the previous revision.
+
+**5D First deployment and go-live checks** (about 1 week):
+1. Deploy; create the fixed organisation and admin; invite the team.
+2. A backup restore drill, a load test (100k cases, 1M results), and a security review that includes trying to break the sign-in.
+3. Alerts for downtime and errors, sent to the admins.
+4. Claude Code: only the URL changes, in Connect Claude and the team `.mcp.json`.
+
+**5E Claude Desktop and claude.ai** (about 1 week, after 5D, only if people want it): OAuth for the MCP server, using the MCP library's built-in OAuth support. People add TestHub as a custom connector, sign in, and approve read-only or read-and-write access on a consent page. These connections appear in Profile › API tokens and can be revoked there. An organisation setting turns connectors off.
+
+**Later, only if wanted:** Microsoft sign-in (company accounts) or two-step verification; a staging environment.
+
+**Gate F:** TestHub runs on Azure behind its own domain, the team signs in and gets real email, backups restore, and (if 5E is built) the claude.ai connector works.
 
 **Later, only if needed:** client portal, timesheets, multilingual UI, Microsoft SSO, billing, import from TestRail or Tuskr, and the dropped integrations.
 

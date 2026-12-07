@@ -13,9 +13,17 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.activity import log_activity
 from app.core.security import hash_token
-from app.core.tenancy import TOKEN_PREFIX, AuthContext, get_current_user, get_db, require_session
-from app.models import ApiToken, User
-from app.schemas.tokens import TokenCreated, TokenIn, TokenOut
+from app.core.tenancy import (
+    TOKEN_PREFIX,
+    TOKENS_OFF,
+    AuthContext,
+    get_current_user,
+    get_db,
+    require_session,
+    token_policy,
+)
+from app.models import ApiToken, Organization, User
+from app.schemas.tokens import TokenCreated, TokenIn, TokenOut, TokenPolicy
 
 router = APIRouter(tags=["api tokens"])
 
@@ -46,6 +54,15 @@ async def list_tokens(
     return [_out(t, now) for t in rows]
 
 
+async def _policy(db: AsyncSession, user: User) -> dict:
+    return token_policy(await db.scalar(select(Organization.settings).where(Organization.id == user.org_id)))
+
+
+@router.get("/me/tokens/policy", response_model=TokenPolicy, summary="Your organisation's rules for API tokens")
+async def get_token_policy(user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> TokenPolicy:
+    return TokenPolicy(**await _policy(db, user))
+
+
 @router.post(
     "/me/tokens", response_model=TokenCreated, status_code=status.HTTP_201_CREATED, summary="Create an API token"
 )
@@ -55,6 +72,16 @@ async def create_token(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> TokenCreated:
+    policy = await _policy(db, user)
+    if not policy["api_tokens_enabled"]:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, TOKENS_OFF)
+    if body.scope == "write" and policy["tokens_read_only"]:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Your organisation allows read-only tokens only")
+    if body.expires_in_days > policy["max_token_days"]:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            f"Your organisation allows tokens for at most {policy['max_token_days']} days",
+        )
     now = datetime.now(UTC)
     active = [
         t

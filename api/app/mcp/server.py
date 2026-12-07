@@ -11,6 +11,7 @@ from contextlib import asynccontextmanager
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.transport_security import TransportSecuritySettings
 
+from app.core.tenancy import MCP_OFF, lookup_token
 from app.mcp import tools  # noqa: F401 - registers the tools
 from app.mcp.client import Api
 from app.mcp.common import mcp
@@ -63,6 +64,11 @@ class McpEndpoint:
             text = str(e)
             code = 429 if text.startswith("Too many") else 401
             for msg in _plain(code, text if code == 429 else "This API token isn't valid (revoked, expired or mistyped)", challenge):
+                await send(msg)
+            return
+        found = await lookup_token(auth.split(" ", 1)[1].strip())
+        if found is not None and not found[1]["mcp_enabled"]:
+            for msg in _plain(403, MCP_OFF):
                 await send(msg)
             return
         if self._manager is None:

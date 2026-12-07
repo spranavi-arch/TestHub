@@ -5,6 +5,7 @@ import { RequireAuth } from "./layout/RequireAuth";
 import { AdminCaseTypes } from "./pages/admin/CaseTypes";
 import { AdminCustomFields } from "./pages/admin/CustomFields";
 import { AdminFieldSets } from "./pages/admin/FieldSets";
+import { AdminApiTokens } from "./pages/admin/ApiTokens";
 import { AdminAuditLog } from "./pages/admin/AuditLog";
 import { AdminJobs } from "./pages/admin/Jobs";
 import { AdminRecycleBin } from "./pages/admin/RecycleBin";
@@ -14,7 +15,9 @@ import { AdminStatuses } from "./pages/admin/Statuses";
 import { AdminUsers } from "./pages/admin/Users";
 import { AcceptInvite } from "./pages/auth/AcceptInvite";
 import { Login } from "./pages/auth/Login";
-import { Signup } from "./pages/auth/Signup";
+import { ChangePassword } from "./pages/auth/ChangePassword";
+import { ForgotPassword } from "./pages/auth/ForgotPassword";
+import { ResetPassword } from "./pages/auth/ResetPassword";
 import { MyWork } from "./pages/MyWork";
 import { Overview } from "./pages/Overview";
 import { Welcome } from "./pages/onboarding/Welcome";
@@ -30,7 +33,16 @@ import { TestRuns } from "./pages/runs/TestRuns";
 
 export const router = createBrowserRouter([
   { path: "/login", element: <Login /> },
-  { path: "/signup", element: <Signup /> },
+  { path: "/forgot-password", element: <ForgotPassword /> },
+  { path: "/reset-password/:token", element: <ResetPassword /> },
+  {
+    path: "/change-password",
+    element: (
+      <RequireAuth>
+        <ChangePassword />
+      </RequireAuth>
+    ),
+  },
   { path: "/invite/:token", element: <AcceptInvite /> },
   {
     path: "/welcome",
@@ -70,6 +82,7 @@ export const router = createBrowserRouter([
       { path: "admin/roles", element: <AdminRoles /> },
       { path: "admin/statuses", element: <AdminStatuses /> },
       { path: "admin/settings", element: <AdminSettings /> },
+      { path: "admin/api-tokens", element: <AdminApiTokens /> },
       { path: "admin/custom-fields", element: <AdminCustomFields /> },
       { path: "admin/field-sets", element: <AdminFieldSets /> },
       { path: "admin/case-types", element: <AdminCaseTypes /> },

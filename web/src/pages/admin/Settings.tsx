@@ -3,10 +3,10 @@ import { useEffect, useState, type FormEvent } from "react";
 
 import { api, errorText } from "../../api/client";
 import { keys, useOrgSettings } from "../../api/hooks";
-import type { OrgSettings } from "../../api/types";
+import type { OrgSettings, TokenDays, TokenPolicy } from "../../api/types";
 import { Button } from "../../components/ui/Button";
 import { Field, FormError } from "../../components/ui/Field";
-import { Checkbox, Input } from "../../components/ui/Input";
+import { Checkbox, Input, Select } from "../../components/ui/Input";
 import { PageSpinner } from "../../components/ui/Spinner";
 import { useToast } from "../../components/ui/Toast";
 import { PageHeader } from "../PageHeader";
@@ -15,6 +15,12 @@ export function AdminSettings() {
   const { data, isPending } = useOrgSettings();
   const [estimate, setEstimate] = useState("");
   const [autoIssue, setAutoIssue] = useState(false);
+  const [policy, setPolicy] = useState<TokenPolicy>({
+    api_tokens_enabled: true,
+    mcp_enabled: true,
+    tokens_read_only: false,
+    max_token_days: 365,
+  });
   const queryClient = useQueryClient();
   const toast = useToast();
 
@@ -22,6 +28,12 @@ export function AdminSettings() {
     if (data) {
       setEstimate(data.default_estimate_minutes?.toString() ?? "");
       setAutoIssue(data.auto_issue_on_failed);
+      setPolicy({
+        api_tokens_enabled: data.api_tokens_enabled,
+        mcp_enabled: data.mcp_enabled,
+        tokens_read_only: data.tokens_read_only,
+        max_token_days: data.max_token_days,
+      });
     }
   }, [data]);
 
@@ -32,10 +44,12 @@ export function AdminSettings() {
         body: {
           default_estimate_minutes: estimate === "" ? null : Number(estimate),
           auto_issue_on_failed: autoIssue,
+          ...policy,
         },
       }),
     onSuccess: (s) => {
       queryClient.setQueryData(keys.orgSettings, s);
+      queryClient.invalidateQueries({ queryKey: keys.tokenPolicy });
       toast("Settings saved");
     },
   });
@@ -90,6 +104,60 @@ export function AdminSettings() {
             </span>
           </label>
         </div>
+        <fieldset className="space-y-3 border-t border-border pt-4">
+          <legend className="float-left w-full text-sm font-semibold">
+            API tokens and Claude
+          </legend>
+          <p className="clear-left text-xs text-muted">
+            People create personal API tokens in Profile to use the API or to
+            connect Claude. Admin › API tokens lists them all.
+          </p>
+          <Toggle
+            id="tokens-enabled"
+            checked={policy.api_tokens_enabled}
+            onChange={(v) => setPolicy({ ...policy, api_tokens_enabled: v })}
+            title="Allow API tokens"
+            text="Off: every token stops working at once and nobody can create one. Turning it back on revives tokens that haven't expired."
+          />
+          <Toggle
+            id="mcp-enabled"
+            checked={policy.mcp_enabled}
+            disabled={!policy.api_tokens_enabled}
+            onChange={(v) => setPolicy({ ...policy, mcp_enabled: v })}
+            title="Allow Claude (MCP)"
+            text="Off: Claude can't connect, while tokens still work for scripts and the API."
+          />
+          <Toggle
+            id="tokens-read-only"
+            checked={policy.tokens_read_only}
+            disabled={!policy.api_tokens_enabled}
+            onChange={(v) => setPolicy({ ...policy, tokens_read_only: v })}
+            title="Read-only tokens only"
+            text="Tokens, and Claude, can look but not change anything. Existing read-and-write tokens act as read-only."
+          />
+          <Field
+            label="Longest token lifetime"
+            htmlFor="max-token-days"
+            hint="Tokens older than this stop working, including ones made before you changed it."
+          >
+            <Select
+              id="max-token-days"
+              className="w-40"
+              disabled={!policy.api_tokens_enabled}
+              value={policy.max_token_days}
+              onChange={(e) =>
+                setPolicy({
+                  ...policy,
+                  max_token_days: Number(e.target.value) as TokenDays,
+                })
+              }
+            >
+              <option value={30}>30 days</option>
+              <option value={90}>90 days</option>
+              <option value={365}>1 year</option>
+            </Select>
+          </Field>
+        </fieldset>
         <div className="flex justify-end">
           <Button type="submit" loading={save.isPending}>
             Save
@@ -97,5 +165,40 @@ export function AdminSettings() {
         </div>
       </form>
     </div>
+  );
+}
+
+function Toggle({
+  id,
+  checked,
+  disabled,
+  onChange,
+  title,
+  text,
+}: {
+  id: string;
+  checked: boolean;
+  disabled?: boolean;
+  onChange: (value: boolean) => void;
+  title: string;
+  text: string;
+}) {
+  return (
+    <label
+      htmlFor={id}
+      className={`flex items-start gap-2 text-sm ${disabled ? "opacity-50" : ""}`}
+    >
+      <Checkbox
+        id={id}
+        className="mt-0.5"
+        checked={checked}
+        disabled={disabled}
+        onChange={(e) => onChange(e.target.checked)}
+      />
+      <span>
+        <span className="font-medium">{title}</span>
+        <span className="block text-xs text-muted">{text}</span>
+      </span>
+    </label>
   );
 }

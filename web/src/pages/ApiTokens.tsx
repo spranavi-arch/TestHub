@@ -4,8 +4,13 @@ import { Bot, Check, Copy, KeyRound } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 
 import { api, errorText } from "../api/client";
-import { keys, useMe, useTokens } from "../api/hooks";
-import type { ApiTokenCreated, ApiTokenInfo, TokenScope } from "../api/types";
+import { keys, useMe, useTokenPolicy, useTokens } from "../api/hooks";
+import type {
+  ApiTokenCreated,
+  ApiTokenInfo,
+  TokenPolicy,
+  TokenScope,
+} from "../api/types";
 import { Badge } from "../components/ui/Badge";
 import { Button } from "../components/ui/Button";
 import { Field, FormError } from "../components/ui/Field";
@@ -18,6 +23,7 @@ import { formatDate, timeAgo } from "../lib/format";
 /** Profile › API tokens: personal tokens for scripts and for Claude (MCP). */
 export function ApiTokens() {
   const { data: tokens } = useTokens();
+  const { data: policy } = useTokenPolicy();
   const { data: me } = useMe();
   const [creating, setCreating] = useState<"plain" | "claude" | null>(null);
   const [revoking, setRevoking] = useState<ApiTokenInfo | null>(null);
@@ -102,18 +108,38 @@ export function ApiTokens() {
       ) : (
         <p className="text-sm text-muted">You have no API tokens.</p>
       )}
-      <div className="flex flex-wrap gap-2">
-        <Button onClick={() => setCreating("claude")}>
-          <Bot className="size-4" /> Connect Claude
-        </Button>
-        <Button variant="secondary" onClick={() => setCreating("plain")}>
-          <KeyRound className="size-4" /> New token
-        </Button>
-      </div>
+      {policy && !policy.api_tokens_enabled ? (
+        <p className="rounded-md border border-border bg-surface-2 px-3 py-2 text-sm">
+          Your organisation has turned API tokens off, so tokens don't work and
+          you can't create one. Ask an administrator if you need one.
+        </p>
+      ) : (
+        <>
+          <div className="flex flex-wrap gap-2">
+            {policy?.mcp_enabled !== false && (
+              <Button onClick={() => setCreating("claude")}>
+                <Bot className="size-4" /> Connect Claude
+              </Button>
+            )}
+            <Button variant="secondary" onClick={() => setCreating("plain")}>
+              <KeyRound className="size-4" /> New token
+            </Button>
+          </div>
+          {policy && (!policy.mcp_enabled || policy.tokens_read_only) && (
+            <p className="text-xs text-muted">
+              {!policy.mcp_enabled &&
+                "Your organisation has turned Claude access off. "}
+              {policy.tokens_read_only &&
+                "Your organisation allows read-only tokens only."}
+            </p>
+          )}
+        </>
+      )}
 
       <NewTokenModal
         open={!!creating}
         forClaude={creating === "claude"}
+        policy={policy}
         onOpenChange={(o) => !o && setCreating(null)}
       />
       <Modal
@@ -264,25 +290,36 @@ function ClaudeSetup({ token }: { token: string }) {
   );
 }
 
+const TOKEN_DAYS = [
+  { days: 30, label: "30 days" },
+  { days: 90, label: "90 days" },
+  { days: 365, label: "1 year" },
+];
+
 function NewTokenModal({
   open,
   onOpenChange,
   forClaude = false,
+  policy,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   forClaude?: boolean;
+  policy?: TokenPolicy;
 }) {
+  const readOnly = policy?.tokens_read_only ?? false;
+  const maxDays = policy?.max_token_days ?? 365;
   const [name, setName] = useState("");
   const [scope, setScope] = useState<TokenScope>("read");
+  const [days, setDays] = useState(90);
   // Connect Claude starts with sensible values; the person can still change them.
   useEffect(() => {
     if (open && forClaude) {
       setName("Claude Code");
-      setScope("write");
+      setScope(readOnly ? "read" : "write");
     }
-  }, [open, forClaude]);
-  const [days, setDays] = useState(90);
+    if (open) setDays(Math.min(90, maxDays));
+  }, [open, forClaude, readOnly, maxDays]);
   const [created, setCreated] = useState<ApiTokenCreated | null>(null);
   const [copied, setCopied] = useState(false);
   const queryClient = useQueryClient();
@@ -407,7 +444,7 @@ function NewTokenModal({
               onChange={(e) => setScope(e.target.value as TokenScope)}
             >
               <option value="read">Read only</option>
-              <option value="write">Read and write</option>
+              {!readOnly && <option value="write">Read and write</option>}
             </Select>
           </Field>
           <Field label="Expires after" htmlFor="token-days">
@@ -416,9 +453,11 @@ function NewTokenModal({
               value={days}
               onChange={(e) => setDays(Number(e.target.value))}
             >
-              <option value={30}>30 days</option>
-              <option value={90}>90 days</option>
-              <option value={365}>1 year</option>
+              {TOKEN_DAYS.filter((o) => o.days <= maxDays).map((o) => (
+                <option key={o.days} value={o.days}>
+                  {o.label}
+                </option>
+              ))}
             </Select>
           </Field>
           <FormError message={create.error ? errorText(create.error) : null} />

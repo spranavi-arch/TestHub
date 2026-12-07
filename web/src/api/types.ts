@@ -10,6 +10,10 @@ export interface User {
   locale: string;
   timezone: string;
   theme: Theme;
+  /** A fixed organisation's shared admin login (no mailbox), protected from other admins. */
+  is_builtin: boolean;
+  /** Set for a built-in admin's first sign-in or after a server reset. */
+  must_change_password: boolean;
 }
 
 export interface Org {
@@ -90,6 +94,9 @@ export interface DirectoryUser {
 
 export interface AdminUser extends DirectoryUser {
   is_admin: boolean;
+  is_builtin: boolean;
+  must_change_password: boolean;
+  locked_until: string | null;
   created_at: string;
 }
 
@@ -270,7 +277,17 @@ export interface ResultStatus {
   is_active: boolean;
 }
 
-export interface OrgSettings {
+export type TokenDays = 30 | 90 | 365;
+
+/** The organisation's rules for API tokens and Claude (Admin › Settings). */
+export interface TokenPolicy {
+  api_tokens_enabled: boolean;
+  mcp_enabled: boolean;
+  tokens_read_only: boolean;
+  max_token_days: TokenDays;
+}
+
+export interface OrgSettings extends TokenPolicy {
   default_estimate_minutes: number | null;
   auto_issue_on_failed: boolean;
 }
@@ -879,6 +896,17 @@ export interface ApiTokenInfo {
 
 export interface ApiTokenCreated extends ApiTokenInfo {
   token: string;
+}
+
+export interface AdminApiToken extends ApiTokenInfo {
+  user_id: string;
+  user_name: string;
+  user_email: string;
+}
+
+export interface ResetLink {
+  status: "valid" | "used" | "expired" | "invalid";
+  email: string | null;
 }
 
 // ------------------------------------------------------------------ search (Ctrl K)

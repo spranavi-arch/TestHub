@@ -16,6 +16,7 @@ from app.core.security import create_session, hash_password, hash_token, set_ses
 from app.core.tenancy import get_db, require_admin
 from app.db import SystemSession, get_system_db
 from app.models import Invitation, Organization, Project, ProjectMember, Role, User
+from app.core.passwords import check_password_for
 from app.routers.auth import EMAIL_TAKEN, build_me
 from app.schemas.admin import InviteAccept, InviteCreate, InviteOut, InviteProjectRole, InvitePublic, InviteUpdate
 from app.schemas.auth import MeOut
@@ -200,6 +201,7 @@ async def accept_invite(
         raise HTTPException(status.HTTP_410_GONE, "This invitation has expired. Ask for a new one.")
     if await db.scalar(select(User.id).where(User.email == invite.email)):
         raise HTTPException(status.HTTP_409_CONFLICT, EMAIL_TAKEN)
+    check_password_for(body.password, invite.email)
 
     org_id = invite.org_id
     user = User(

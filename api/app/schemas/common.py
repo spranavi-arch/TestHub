@@ -1,7 +1,10 @@
 import re
 from typing import Annotated
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import AfterValidator, BaseModel, ConfigDict, StringConstraints
+from pydantic_core import PydanticCustomError
+
+from app.core.passwords import password_problem
 
 
 class ORMModel(BaseModel):
@@ -16,7 +19,17 @@ def _strip_nonempty(value: str) -> str:
 
 
 Name = Annotated[str, StringConstraints(max_length=120), AfterValidator(_strip_nonempty)]
-Password = Annotated[str, Field(min_length=8, max_length=200)]
+
+
+def _strong_password(value: str) -> str:
+    problem = password_problem(value)
+    if problem:
+        raise PydanticCustomError("password", problem)
+    return value
+
+
+# A new password (sign-up, invite, change, reset). Signing in takes any string.
+Password = Annotated[str, AfterValidator(_strong_password)]
 THEMES = ("system", "light", "dark")
 
 

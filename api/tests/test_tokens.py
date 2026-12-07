@@ -5,7 +5,7 @@ from sqlalchemy import text
 
 from app.config import settings
 from app.main import app
-from tests.helpers import API, add_user, role_ids, signup
+from tests.helpers import API, PASSWORD, add_user, role_ids, signup
 from tests.test_runs import proj  # noqa: F401 - fixture
 
 __all__ = ["proj"]
@@ -94,7 +94,7 @@ async def test_account_actions_need_a_session(client, proj):  # noqa: F811
         assert (await api.get(f"{API}/me/tokens")).status_code == 403
         assert (await api.post(f"{API}/me/tokens", json={"name": "More"})).status_code == 403
         assert (await api.delete(f"{API}/me/tokens/{t['id']}")).status_code == 403
-        r = await api.post(f"{API}/me/password", json={"current_password": "password123", "new_password": "password456"})
+        r = await api.post(f"{API}/me/password", json={"current_password": PASSWORD, "new_password": "fresh-meadow-902"})
         assert r.status_code == 403
 
 

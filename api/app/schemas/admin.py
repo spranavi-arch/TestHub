@@ -64,6 +64,9 @@ class AdminUserOut(ORMModel):
     initials: str
     is_admin: bool
     is_active: bool
+    is_builtin: bool = False
+    must_change_password: bool = False
+    locked_until: datetime | None = None
     created_at: datetime
 
 

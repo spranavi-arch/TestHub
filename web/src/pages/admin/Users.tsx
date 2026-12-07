@@ -20,7 +20,7 @@ import { Modal } from "../../components/ui/Modal";
 import { PageSpinner } from "../../components/ui/Spinner";
 import { Table, TD, TH, THead, TR } from "../../components/ui/Table";
 import { useToast } from "../../components/ui/Toast";
-import { formatDate } from "../../lib/format";
+import { formatDate, formatDateTime } from "../../lib/format";
 import { PageHeader } from "../PageHeader";
 
 type ProjectRoleRow = { project_id: string; role_id: string };
@@ -281,6 +281,24 @@ export function AdminUsers() {
     onError: (e) => toast(errorText(e), "error"),
   });
 
+  const unlock = useMutation({
+    mutationFn: (id: string) =>
+      api<AdminUser>(`/admin/users/${id}/unlock`, { method: "POST" }),
+    onSuccess: (u) => {
+      queryClient.invalidateQueries({ queryKey: keys.adminUsers });
+      toast(`${u.name} can sign in again`);
+    },
+    onError: (e) => toast(errorText(e), "error"),
+  });
+  const resetLink = useMutation({
+    mutationFn: (id: string) =>
+      api<{ detail: string }>(`/admin/users/${id}/reset-link`, {
+        method: "POST",
+      }),
+    onSuccess: (r) => toast(r.detail),
+    onError: (e) => toast(errorText(e), "error"),
+  });
+
   const revoke = useMutation({
     mutationFn: (id: string) =>
       api(`/admin/invites/${id}`, { method: "DELETE" }),
@@ -321,6 +339,9 @@ export function AdminUsers() {
           <tbody>
             {users.data.map((u) => {
               const self = u.id === me?.user.id;
+              const locked =
+                u.locked_until !== null &&
+                new Date(u.locked_until).getTime() > Date.now();
               return (
                 <TR key={u.id}>
                   <TD>
@@ -338,17 +359,31 @@ export function AdminUsers() {
                     </div>
                   </TD>
                   <TD>
-                    {u.is_admin ? (
-                      <Badge tone="brand">Administrator</Badge>
-                    ) : (
-                      <Badge>Member</Badge>
-                    )}
+                    <div className="flex flex-wrap gap-1">
+                      {u.is_admin ? (
+                        <Badge tone="brand">Administrator</Badge>
+                      ) : (
+                        <Badge>Member</Badge>
+                      )}
+                      {u.is_builtin && (
+                        <span title="The organisation's shared admin login. It can't be demoted or deactivated, and its password is reset on the server.">
+                          <Badge>Built-in</Badge>
+                        </span>
+                      )}
+                    </div>
                   </TD>
                   <TD>
-                    {u.is_active ? (
-                      <Badge tone="brand">Active</Badge>
-                    ) : (
+                    {!u.is_active ? (
                       <Badge tone="danger">Deactivated</Badge>
+                    ) : locked ? (
+                      <span title="Too many wrong passwords">
+                        <Badge tone="danger">
+                          Locked until{" "}
+                          {formatDateTime(u.locked_until!, me?.user.timezone)}
+                        </Badge>
+                      </span>
+                    ) : (
+                      <Badge tone="brand">Active</Badge>
                     )}
                   </TD>
                   <TD className="text-muted">
@@ -356,32 +391,64 @@ export function AdminUsers() {
                   </TD>
                   <TD className="text-right">
                     {!self && (
-                      <div className="flex justify-end gap-2">
-                        <Button
-                          size="sm"
-                          variant="secondary"
-                          onClick={() =>
-                            update.mutate({
-                              id: u.id,
-                              body: { is_admin: !u.is_admin },
-                            })
-                          }
-                        >
-                          {u.is_admin ? "Remove admin" : "Make admin"}
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant={u.is_active ? "ghost" : "secondary"}
-                          className={u.is_active ? "text-danger" : undefined}
-                          onClick={() =>
-                            update.mutate({
-                              id: u.id,
-                              body: { is_active: !u.is_active },
-                            })
-                          }
-                        >
-                          {u.is_active ? "Deactivate" : "Reactivate"}
-                        </Button>
+                      <div className="flex flex-wrap justify-end gap-2">
+                        {locked && (
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            loading={
+                              unlock.isPending && unlock.variables === u.id
+                            }
+                            onClick={() => unlock.mutate(u.id)}
+                          >
+                            Unlock
+                          </Button>
+                        )}
+                        {u.is_active && !u.is_builtin && (
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            title="Email them a link to set a new password (works for 24 hours)"
+                            loading={
+                              resetLink.isPending &&
+                              resetLink.variables === u.id
+                            }
+                            onClick={() => resetLink.mutate(u.id)}
+                          >
+                            Send reset link
+                          </Button>
+                        )}
+                        {!u.is_builtin && (
+                          <>
+                            <Button
+                              size="sm"
+                              variant="secondary"
+                              onClick={() =>
+                                update.mutate({
+                                  id: u.id,
+                                  body: { is_admin: !u.is_admin },
+                                })
+                              }
+                            >
+                              {u.is_admin ? "Remove admin" : "Make admin"}
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant={u.is_active ? "ghost" : "secondary"}
+                              className={
+                                u.is_active ? "text-danger" : undefined
+                              }
+                              onClick={() =>
+                                update.mutate({
+                                  id: u.id,
+                                  body: { is_active: !u.is_active },
+                                })
+                              }
+                            >
+                              {u.is_active ? "Deactivate" : "Reactivate"}
+                            </Button>
+                          </>
+                        )}
                       </div>
                     )}
                   </TD>

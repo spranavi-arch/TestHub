@@ -8,7 +8,7 @@ Everything runs locally in Docker. Where the plan calls for Azure services, a lo
 |---|---|
 | Azure Database for PostgreSQL | `postgres:16` container |
 | Blob Storage | Azurite (Microsoft's storage emulator) |
-| Communication Services email | Mailpit (catches every email, has a web inbox) |
+| SendGrid email | Mailpit (catches every email, has a web inbox) |
 
 ## Start
 
@@ -31,6 +31,34 @@ The API, worker and web containers mount the source folders and reload when file
 
 Stop with `docker compose down`. Add `-v` to also delete the database, uploaded files and `node_modules` volumes.
 
+### First sign-in
+
+There is no public sign-up. TestHub has two fixed organisations, each with a **built-in admin**: a shared login, not a real mailbox.
+
+| Organisation | Built-in admin | For |
+|---|---|---|
+| **cloudlex** | admin@cloudlex.com | the QA team |
+| **cloudlex-dev** | devadmin@cloudlex.com | developers to test in |
+
+1. In `.env`, set `ORG_ADMIN_PASSWORD` and `DEV_ORG_ADMIN_PASSWORD` (see [.env.example](.env.example)). When the API starts it creates any organisation or built-in admin that is missing. An organisation with no password set is skipped, with a message in the API log.
+2. Sign in with that password. TestHub asks for a new one before anything else.
+3. Invite real people from **Admin › Users**. They set their own password from the invitation email.
+
+A person's email belongs to one organisation only. A developer who also needs the QA organisation uses a second address, such as `name+dev@cloudlex.com` (Microsoft 365 delivers plus-addresses to the same inbox).
+
+Nobody can demote, deactivate or send a reset link to a built-in admin, and **Forgot password** never emails them.
+
+### Lost the built-in admin password
+
+Run this on the server. It prints a new temporary password once; it must be changed at the next sign-in, and every existing sign-in of that account ends.
+
+```bash
+docker compose exec api python -m app.admin_cli reset-builtin-password
+docker compose exec api python -m app.admin_cli reset-builtin-password --email devadmin@cloudlex.com
+```
+
+On Azure, 5D runs the same command in the API container.
+
 ## Configuration
 
 Every setting has a working default in [docker-compose.yml](docker-compose.yml). To override one, copy [.env.example](.env.example) to `.env` and edit it. `.env` is git-ignored.
@@ -45,7 +73,8 @@ docker compose run --rm api pytest
 
 The tests run against a separate `testhub_test` database, so they never touch your dev data. Mailpit must be running, because the invite test reads the email from its API. The suite covers:
 
-- **Auth:** sign up, log in, log out, deactivated users, password change.
+- **Auth:** log in, log out, deactivated users, password change. Each test makes its own organisation through sign-up, which the tests turn on (`ALLOW_SIGNUP=true` in `conftest.py`); it is off everywhere else.
+- **Hardening (5A):** the fixed organisations, sign-in lockout and the per-IP limit, password rules, forgot and reset, admin reset links, security headers, the production start-up check and the admin token controls.
 - **Tenant isolation:** checked through the API and also with direct SQL as the restricted database role.
 - **Permission matrix:** every project route × admin / Lead / Tester / non-member.
 - **Invites:** the full flow, including the email arriving in Mailpit.
@@ -74,7 +103,7 @@ docker compose exec web npx vite build
 
 ## Gate A: manual check
 
-1. Open http://localhost:5173 and choose **Create an organization**. You are signed in as its admin.
+1. Sign in at http://localhost:5173 as devadmin@cloudlex.com (see [First sign-in](#first-sign-in)).
 2. Choose **Create › Project**, enter a name (a key such as `MM` is suggested), and create it.
 3. Go to **Admin › Users › Invite user**, enter an email, add the project with the **Tester** role, and send.
 4. Open http://localhost:8025, open the invite email, and copy the link into a **private window**. Set a name and password.
@@ -92,7 +121,7 @@ docker compose exec web npx vite build
 
 Use two browser windows: your admin, and a private window for a Tester.
 
-1. **Sign up** at http://localhost:5173. The **Tell us about your team** step appears: pick *Spreadsheets*, *Playwright* and *Azure DevOps*, then **Continue**. On Projects, the **Getting started** card lists six items; *Connect Playwright* and *Connect Azure DevOps* say *Coming soon*.
+1. Sign in as a built-in admin whose organisation is new (the welcome steps appear once per organisation). The **Tell us about your team** step appears: pick *Spreadsheets*, *Playwright* and *Azure DevOps*, then **Continue**. On Projects, the **Getting started** card lists six items; *Connect Playwright* and *Connect Azure DevOps* say *Coming soon*.
 2. Use **New project** on the card. Open **Test Cases › Import CSV** and import a spreadsheet saved as CSV, one row per step: rows with an empty title continue the case above. Missing suites and sections are created.
 3. Add a case by hand with **New test case**: two steps, and paste or upload an image into a step.
 4. **Admin › Users › Invite user** with no projects. In *Pending invitations* choose **Edit**, add the project as **Tester**, and save. Accept the email from http://localhost:8025 in the private window.
@@ -309,6 +338,23 @@ The claude.ai and Claude Desktop connectors need TestHub on a public HTTPS addre
    - **Admin › Audit log** with an area filter includes bulk actions (`cases.bulk_*`), and has the Statuses and Settings areas.
    - The case search box follows the URL (Back/Forward), and Requirements › Uncovered stays ticked after a reload.
 
+## Phase 5A: manual check (ready for the internet)
+
+Use devadmin@cloudlex.com and a private window for a person you invite.
+
+1. **Login page:** there is no sign-up link, only "Ask an administrator to invite you", and a **Forgot password?** link. http://localhost:5173/signup shows nothing.
+2. **Built-in admin:** the first sign-in opens **Choose a new password**, and nothing else works until it is changed. In **Admin › Users** the row says **Built-in**, with no buttons.
+3. **Password rules:** accepting an invite with `password123` is refused. Passwords need at least 10 characters, can't be common, and can't contain the email name.
+4. **Forgot password:** enter the invited person's email. Mailpit gets a link that works once, for 1 hour. Using it signs them in and signs them out everywhere else.
+5. **Lockout:** 10 wrong passwords show "Too many failed sign-ins". The right password is also refused until 15 minutes pass. The person gets an email. In **Admin › Users** the row shows **Locked until …** with **Unlock**.
+6. **Send reset link** (Admin › Users): the person gets a link that lasts 24 hours. The admin never sees the link.
+7. **Admin › Settings › API tokens and Claude:**
+   - with **Read-only tokens only**, Profile › API tokens offers only read-only tokens;
+   - with **Allow Claude (MCP)** off, Claude Code answers "Claude access is turned off for your organisation", while the same token still works for the API;
+   - with **Allow API tokens** off, every token stops working.
+   Turn them back afterwards.
+8. **Admin › API tokens** lists everyone's tokens, and **Revoke** stops one at once.
+
 ## Not built yet
 | Item | Comes in |
 |---|---|
@@ -328,5 +374,5 @@ Point these `.env` values at the Azure resources. No code changes are needed.
 
 - `DATABASE_URL_OWNER` and `DATABASE_URL_APP`: in compose these are built from the `POSTGRES_*` and `APP_DB_*` values with host `db`. For Azure, set both URLs directly on the API. Create the `testhub_app` role the same way [docker/postgres/init.sh](docker/postgres/init.sh) does.
 - `STORAGE_CONNECTION_STRING`, and set `BLOB_PUBLIC_ENDPOINT` to the account's blob URL.
-- `SMTP_*`: Azure Communication Services supports SMTP.
+- `SMTP_*`: SendGrid. `SMTP_HOST=smtp.sendgrid.net`, `SMTP_PORT=587`, `SMTP_STARTTLS=true`, `SMTP_USERNAME=apikey` (the literal word), `SMTP_PASSWORD` = a TestHub-only SendGrid API key with only Mail Send access (keep it in Key Vault, never in Git), and `EMAIL_FROM` = a sender verified in SendGrid. Turn click tracking off for TestHub's mail so invite and sign-in links are sent unchanged.
 - `WEB_URL`, `CORS_ORIGINS`, and `COOKIE_SECURE=true`.

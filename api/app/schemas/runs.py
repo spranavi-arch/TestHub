@@ -54,14 +54,26 @@ class StatusesPut(BaseModel):
     statuses: list[StatusEdit] = Field(min_length=1, max_length=20)
 
 
+TokenDays = Literal[30, 90, 365]
+
+
 class OrgSettings(BaseModel):
     default_estimate_minutes: Minutes | None = None
     auto_issue_on_failed: bool = False  # create a linked issue for every Failed result
+    # API tokens and Claude (5A)
+    api_tokens_enabled: bool = True
+    mcp_enabled: bool = True
+    tokens_read_only: bool = False
+    max_token_days: TokenDays = 365
 
 
 class OrgSettingsUpdate(BaseModel):
     default_estimate_minutes: Minutes | None = None
     auto_issue_on_failed: bool | None = None
+    api_tokens_enabled: bool | None = None
+    mcp_enabled: bool | None = None
+    tokens_read_only: bool | None = None
+    max_token_days: TokenDays | None = None
 
 
 # ------------------------------------------------------------------ runs

@@ -29,3 +29,18 @@ class TokenOut(BaseModel):
 
 class TokenCreated(TokenOut):
     token: str  # shown once; only its hash is stored
+
+
+class TokenPolicy(BaseModel):
+    """The organisation's rules (Admin › Settings)."""
+
+    api_tokens_enabled: bool
+    mcp_enabled: bool
+    tokens_read_only: bool
+    max_token_days: Literal[30, 90, 365]
+
+
+class AdminTokenOut(TokenOut):
+    user_id: uuid.UUID
+    user_name: str
+    user_email: str

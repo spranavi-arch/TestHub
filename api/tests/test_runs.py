@@ -69,9 +69,10 @@ async def test_statuses_rename_recolour_reorder(client, proj):
 
 
 async def test_default_estimate_setting_applies_to_new_cases(client, proj):
-    assert (await client.get(f"{API}/admin/settings")).json() == {"default_estimate_minutes": None, "auto_issue_on_failed": False}
+    s = (await client.get(f"{API}/admin/settings")).json()
+    assert (s["default_estimate_minutes"], s["auto_issue_on_failed"]) == (None, False)
     r = await client.patch(f"{API}/admin/settings", json={"default_estimate_minutes": 12})
-    assert r.json() == {"default_estimate_minutes": 12, "auto_issue_on_failed": False}
+    assert (r.json()["default_estimate_minutes"], r.json()["auto_issue_on_failed"]) == (12, False)
     case = await make_case(client, proj["pid"], proj["sched"]["id"], "Uses default")
     assert case["estimate_minutes"] == 12
 

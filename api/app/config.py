@@ -51,6 +51,26 @@ class Settings(BaseSettings):
 
     invite_ttl_days: int = 7
 
+    # 5A: public sign-up is off; the organisations below are created at startup instead.
+    # Tests turn sign-up on so each test can make its own organisation.
+    allow_signup: bool = False
+    # The QA team's organisation and its built-in admin (a shared login, not a mailbox).
+    org_name: str = "cloudlex"
+    org_admin_email: str = "admin@cloudlex.com"
+    org_admin_password: str | None = None  # .env / Key Vault only; unset = not created
+    # The developers' testing organisation.
+    dev_org_name: str = "cloudlex-dev"
+    dev_org_admin_email: str = "devadmin@cloudlex.com"
+    dev_org_admin_password: str | None = None
+
+    # Sign-in limits: lock an account after this many wrong passwords in a row, and limit
+    # failed attempts per client address.
+    login_max_failures: int = 10
+    login_lock_minutes: int = 15
+    login_max_failures_per_ip: int = 30
+    password_reset_ttl_minutes: int = 60
+    admin_reset_ttl_hours: int = 24
+
 
 @lru_cache
 def get_settings() -> Settings:

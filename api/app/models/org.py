@@ -36,6 +36,13 @@ class User(Base):
     theme: Mapped[str] = mapped_column(String, nullable=False, default="system")
     # {"email": {"mention": false, ...}}: notification emails a user turned off (default on).
     preferences: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+    # 5A: a fixed organisation's shared admin login (no real mailbox), protected from other admins.
+    is_builtin: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="false", default=False)
+    must_change_password: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default="false", default=False
+    )
+    failed_logins: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0", default=0)
+    locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = created_at_col()
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
@@ -105,3 +112,21 @@ class UserSession(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class PasswordReset(Base):
+    """A one-time password reset link (5A). Only a SHA-256 hash of the token is stored.
+    Used through the owner connection only: links are opened before anyone is signed in."""
+
+    __tablename__ = "password_resets"
+
+    id: Mapped[uuid.UUID] = uuid_pk()
+    org_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("organizations.id"), nullable=False)
+    user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=False)
+    token_hash: Mapped[str] = mapped_column(String, nullable=False, unique=True)
+    created_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp(), nullable=False
+    )
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

@@ -1,4 +1,4 @@
-from tests.helpers import API, add_user, signup, unique_email
+from tests.helpers import API, PASSWORD, add_user, signup, unique_email
 
 
 async def test_signup_seeds_org_admin_and_roles(client):
@@ -17,7 +17,7 @@ async def test_duplicate_email_rejected(make_client):
     email = unique_email()
     await signup(make_client(), email=email)
     r = await make_client().post(
-        f"{API}/auth/signup", json={"org_name": "Other", "name": "X", "email": email.upper(), "password": "password123"}
+        f"{API}/auth/signup", json={"org_name": "Other", "name": "X", "email": email.upper(), "password": PASSWORD}
     )
     assert r.status_code == 409
 
@@ -31,11 +31,11 @@ async def test_login_logout_and_me(make_client):
 
     bad = await browser.post(f"{API}/auth/login", json={"email": email, "password": "wrong-password"})
     assert bad.status_code == 401
-    unknown = await browser.post(f"{API}/auth/login", json={"email": unique_email(), "password": "password123"})
+    unknown = await browser.post(f"{API}/auth/login", json={"email": unique_email(), "password": PASSWORD})
     assert unknown.status_code == 401
     assert bad.json()["detail"] == unknown.json()["detail"]  # doesn't reveal which emails exist
 
-    ok = await browser.post(f"{API}/auth/login", json={"email": email.upper(), "password": "password123"})
+    ok = await browser.post(f"{API}/auth/login", json={"email": email.upper(), "password": PASSWORD})
     assert ok.status_code == 200
     assert (await browser.get(f"{API}/me")).json()["user"]["email"] == email
 
@@ -55,7 +55,7 @@ async def test_deactivated_user_is_signed_out_and_cannot_log_in(make_client):
     assert (await tester.get(f"{API}/me")).status_code == 401
 
     login = await make_client().post(
-        f"{API}/auth/login", json={"email": me["user"]["email"], "password": "password123"}
+        f"{API}/auth/login", json={"email": me["user"]["email"], "password": PASSWORD}
     )
     assert login.status_code == 403
 
@@ -71,22 +71,22 @@ async def test_profile_and_password_change(make_client):
     browser = make_client()
     await signup(browser, email=email)
     other_device = make_client()
-    await other_device.post(f"{API}/auth/login", json={"email": email, "password": "password123"})
+    await other_device.post(f"{API}/auth/login", json={"email": email, "password": PASSWORD})
 
     r = await browser.patch(f"{API}/me", json={"name": "Grace Hopper", "theme": "dark", "timezone": "Asia/Kolkata"})
     assert r.status_code == 200
     assert r.json()["initials"] == "GH" and r.json()["theme"] == "dark"
 
-    wrong = await browser.post(f"{API}/me/password", json={"current_password": "nope", "new_password": "newpassword1"})
+    wrong = await browser.post(f"{API}/me/password", json={"current_password": "nope", "new_password": "fresh-meadow-902"})
     assert wrong.status_code == 400
     ok = await browser.post(
-        f"{API}/me/password", json={"current_password": "password123", "new_password": "newpassword1"}
+        f"{API}/me/password", json={"current_password": PASSWORD, "new_password": "fresh-meadow-902"}
     )
     assert ok.status_code == 204
 
     assert (await browser.get(f"{API}/me")).status_code == 200  # this browser stays signed in
     assert (await other_device.get(f"{API}/me")).status_code == 401  # other sessions end
-    old = await make_client().post(f"{API}/auth/login", json={"email": email, "password": "password123"})
+    old = await make_client().post(f"{API}/auth/login", json={"email": email, "password": PASSWORD})
     assert old.status_code == 401
 
 
@@ -94,6 +94,6 @@ async def test_foreign_origin_is_blocked(client):
     r = await client.post(
         f"{API}/auth/signup",
         headers={"origin": "https://evil.example"},
-        json={"org_name": "X", "name": "X", "email": unique_email(), "password": "password123"},
+        json={"org_name": "X", "name": "X", "email": unique_email(), "password": PASSWORD},
     )
     assert r.status_code == 403

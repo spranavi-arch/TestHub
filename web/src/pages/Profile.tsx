@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { api, errorText } from "../api/client";
 import { keys, useMe, useNotificationPrefs } from "../api/hooks";
 import type { EmailPreference, Theme, User } from "../api/types";
+import { ChangePasswordForm } from "../components/ChangePasswordForm";
 import { Button } from "../components/ui/Button";
 import { Field, FormError } from "../components/ui/Field";
 import { Checkbox, Input, Select } from "../components/ui/Input";
@@ -61,40 +62,9 @@ export function Profile() {
     },
   });
 
-  const [pw, setPw] = useState({
-    current_password: "",
-    new_password: "",
-    confirm: "",
-  });
-  const [pwError, setPwError] = useState<string | null>(null);
-  const changePassword = useMutation({
-    mutationFn: () =>
-      api("/me/password", {
-        method: "POST",
-        body: {
-          current_password: pw.current_password,
-          new_password: pw.new_password,
-        },
-      }),
-    onSuccess: () => {
-      setPw({ current_password: "", new_password: "", confirm: "" });
-      toast("Password changed. Other devices were signed out.");
-    },
-  });
-
   function submitProfile(e: FormEvent) {
     e.preventDefault();
     save.mutate();
-  }
-
-  function submitPassword(e: FormEvent) {
-    e.preventDefault();
-    if (pw.new_password !== pw.confirm) {
-      setPwError("The new passwords don't match");
-      return;
-    }
-    setPwError(null);
-    changePassword.mutate();
   }
 
   if (!me) return null;
@@ -171,54 +141,11 @@ export function Profile() {
       </Section>
 
       <Section title="Change password">
-        <form onSubmit={submitPassword} className="max-w-sm space-y-4">
-          <FormError
-            message={
-              pwError ??
-              (changePassword.error ? errorText(changePassword.error) : null)
-            }
-          />
-          <Field label="Current password" htmlFor="pw-current">
-            <Input
-              id="pw-current"
-              type="password"
-              required
-              autoComplete="current-password"
-              value={pw.current_password}
-              onChange={(e) =>
-                setPw({ ...pw, current_password: e.target.value })
-              }
-            />
-          </Field>
-          <Field
-            label="New password"
-            htmlFor="pw-new"
-            hint="At least 8 characters."
-          >
-            <Input
-              id="pw-new"
-              type="password"
-              required
-              minLength={8}
-              autoComplete="new-password"
-              value={pw.new_password}
-              onChange={(e) => setPw({ ...pw, new_password: e.target.value })}
-            />
-          </Field>
-          <Field label="Confirm new password" htmlFor="pw-confirm">
-            <Input
-              id="pw-confirm"
-              type="password"
-              required
-              autoComplete="new-password"
-              value={pw.confirm}
-              onChange={(e) => setPw({ ...pw, confirm: e.target.value })}
-            />
-          </Field>
-          <Button type="submit" loading={changePassword.isPending}>
-            Change password
-          </Button>
-        </form>
+        <ChangePasswordForm
+          onDone={() =>
+            toast("Password changed. Other devices were signed out.")
+          }
+        />
       </Section>
       <Section title="Email notifications">
         <EmailPreferences />

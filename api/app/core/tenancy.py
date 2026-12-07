@@ -8,7 +8,7 @@ import time
 import uuid
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from fastapi import Depends, HTTPException, Request, status
 from sqlalchemy import select, text
@@ -17,7 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import settings
 from app.core.security import destroy_session, hash_token, load_session
 from app.db import AppSession, SystemSession
-from app.models import ApiToken, User
+from app.models import ApiToken, Organization, User
 
 TOKEN_PREFIX = "thp_"
 READ_METHODS = {"GET", "HEAD", "OPTIONS"}
@@ -56,16 +56,54 @@ def bearer_token(request: Request) -> str | None:
     return value.strip()
 
 
+TOKENS_OFF = "API tokens are turned off for your organisation"
+MCP_OFF = "Claude access is turned off for your organisation"
+
+
+def token_policy(org_settings: dict | None) -> dict:
+    """The organisation's rules for API tokens (Admin › Settings, 5A)."""
+    s = org_settings or {}
+    return {
+        "api_tokens_enabled": s.get("api_tokens_enabled", True) is not False,
+        "mcp_enabled": s.get("mcp_enabled", True) is not False,
+        "tokens_read_only": bool(s.get("tokens_read_only", False)),
+        "max_token_days": int(s.get("max_token_days") or 365),
+    }
+
+
+async def lookup_token(value: str) -> tuple[ApiToken, dict, bool] | None:
+    """The token, its organisation's token rules and whether its owner is active.
+    The org isn't known yet, so this runs outside row-level security."""
+    async with SystemSession() as sysdb:
+        row = (
+            await sysdb.execute(
+                select(ApiToken, Organization.settings, User.is_active)
+                .join(Organization, Organization.id == ApiToken.org_id)
+                .join(User, User.id == ApiToken.user_id)
+                .where(ApiToken.token_hash == hash_token(value))
+            )
+        ).first()
+    return (row[0], token_policy(row[1]), row[2]) if row else None
+
+
 async def _token_auth(request: Request, value: str) -> AuthContext:
     if not value.startswith(TOKEN_PREFIX):
         raise _unauthorized("Invalid API token")
-    # The org isn't known yet, so look the token up outside row-level security.
-    async with SystemSession() as sysdb:
-        token = await sysdb.scalar(select(ApiToken).where(ApiToken.token_hash == hash_token(value)))
+    found = await lookup_token(value)
     now = datetime.now(UTC)
-    if token is None or token.revoked_at is not None or token.expires_at <= now:
+    token, policy, owner_active = found if found else (None, {}, False)
+    if token is not None and not policy["api_tokens_enabled"]:
+        raise _unauthorized(TOKENS_OFF)
+    if (
+        token is None
+        or not owner_active
+        or token.revoked_at is not None
+        or token.expires_at <= now
+        or token.created_at + timedelta(days=policy["max_token_days"]) <= now
+    ):
         raise _unauthorized("Invalid, expired or revoked API token")
-    if token.scope == "read" and request.method not in READ_METHODS:
+    scope = "read" if policy["tokens_read_only"] else token.scope
+    if scope == "read" and request.method not in READ_METHODS:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "This token is read-only")
 
     # One atomic statement counts this request in the current minute (the row lock keeps the
@@ -76,7 +114,7 @@ async def _token_auth(request: Request, value: str) -> AuthContext:
     if count > settings.token_rate_limit_per_minute:
         retry = str(60 - int(time.time()) % 60)
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "Too many requests for this token", {"Retry-After": retry})
-    return AuthContext(user_id=token.user_id, org_id=token.org_id, token_id=token.id, scope=token.scope)
+    return AuthContext(user_id=token.user_id, org_id=token.org_id, token_id=token.id, scope=scope)
 
 
 async def get_auth(request: Request) -> AuthContext:
@@ -113,14 +151,21 @@ async def get_db(auth: AuthContext = Depends(get_auth)) -> AsyncIterator[AsyncSe
             yield session
 
 
+# While a password must be changed (a built-in admin's first sign-in, or after a server reset),
+# only these requests work.
+PASSWORD_CHANGE_ALLOWED = {("GET", "/api/v1/me"), ("POST", "/api/v1/me/password")}
+
+
 async def get_current_user(
-    auth: AuthContext = Depends(get_auth), db: AsyncSession = Depends(get_db)
+    request: Request, auth: AuthContext = Depends(get_auth), db: AsyncSession = Depends(get_db)
 ) -> User:
     user = await db.get(User, auth.user_id)
     if user is None or not user.is_active:
         if auth.sid:
             await destroy_session(auth.sid)
         raise _unauthorized()
+    if user.must_change_password and (request.method, request.url.path) not in PASSWORD_CHANGE_ALLOWED:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Change your password to continue")
     return user
 
 

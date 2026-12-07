@@ -30,5 +30,12 @@ export function RequireAuth({ children }: { children: ReactNode }) {
       </div>
     );
   }
+  // A built-in admin's first sign-in (or a server reset): nothing else works until it's changed.
+  if (
+    me.user.must_change_password &&
+    location.pathname !== "/change-password"
+  ) {
+    return <Navigate to="/change-password" replace />;
+  }
   return <>{children}</>;
 }

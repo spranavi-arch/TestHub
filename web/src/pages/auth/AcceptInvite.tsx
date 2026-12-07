@@ -5,6 +5,10 @@ import { Link, useNavigate, useParams } from "react-router";
 import { api, errorText } from "../../api/client";
 import { keys } from "../../api/hooks";
 import type { InvitePublic, Me } from "../../api/types";
+import {
+  PASSWORD_HINT,
+  PASSWORD_MIN,
+} from "../../components/ChangePasswordForm";
 import { Button } from "../../components/ui/Button";
 import { Field, FormError } from "../../components/ui/Field";
 import { Input } from "../../components/ui/Input";
@@ -26,7 +30,11 @@ export function AcceptInvite() {
   });
 
   const accept = useMutation({
-    mutationFn: () => api<Me>(`/invites/${token}/accept`, { method: "POST", body: { name, password } }),
+    mutationFn: () =>
+      api<Me>(`/invites/${token}/accept`, {
+        method: "POST",
+        body: { name, password },
+      }),
     onSuccess: (me) => {
       queryClient.clear();
       queryClient.setQueryData(keys.me, me);
@@ -39,8 +47,14 @@ export function AcceptInvite() {
   if (invite.error || !invite.data) {
     return (
       <AuthLayout title="Invitation not valid">
-        <p className="text-sm text-muted">{errorText(invite.error)}. Ask your administrator to send a new invitation.</p>
-        <Link to="/login" className="mt-6 inline-block text-sm font-medium text-brand hover:underline">
+        <p className="text-sm text-muted">
+          {errorText(invite.error)}. Ask your administrator to send a new
+          invitation.
+        </p>
+        <Link
+          to="/login"
+          className="mt-6 inline-block text-sm font-medium text-brand hover:underline"
+        >
           Go to sign in
         </Link>
       </AuthLayout>
@@ -50,13 +64,22 @@ export function AcceptInvite() {
   const info = invite.data;
   if (info.status !== "pending") {
     return (
-      <AuthLayout title={info.status === "accepted" ? "Invitation already used" : "Invitation expired"}>
+      <AuthLayout
+        title={
+          info.status === "accepted"
+            ? "Invitation already used"
+            : "Invitation expired"
+        }
+      >
         <p className="text-sm text-muted">
           {info.status === "accepted"
             ? "This invitation has already been accepted. Sign in with your email and password."
             : "This invitation has expired. Ask your administrator to send a new one."}
         </p>
-        <Link to="/login" className="mt-6 inline-block text-sm font-medium text-brand hover:underline">
+        <Link
+          to="/login"
+          className="mt-6 inline-block text-sm font-medium text-brand hover:underline"
+        >
           Go to sign in
         </Link>
       </AuthLayout>
@@ -79,14 +102,22 @@ export function AcceptInvite() {
           <Input id="email" value={info.email} disabled readOnly />
         </Field>
         <Field label="Your name" htmlFor="name">
-          <Input id="name" required autoFocus maxLength={120} autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} />
+          <Input
+            id="name"
+            required
+            autoFocus
+            maxLength={120}
+            autoComplete="name"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+          />
         </Field>
-        <Field label="Password" htmlFor="password" hint="At least 8 characters.">
+        <Field label="Password" htmlFor="password" hint={PASSWORD_HINT}>
           <Input
             id="password"
             type="password"
             required
-            minLength={8}
+            minLength={PASSWORD_MIN}
             autoComplete="new-password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}

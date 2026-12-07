@@ -4,6 +4,8 @@ import uuid
 import httpx
 
 API = "/api/v1"
+# Meets the password rules (5A): 10+ characters, not a common password.
+PASSWORD = "quiet-harbour-417"
 
 
 def unique_email(prefix: str = "user") -> str:
@@ -13,7 +15,7 @@ def unique_email(prefix: str = "user") -> str:
 async def signup(client: httpx.AsyncClient, org: str = "Org A", name: str = "Admin A", email: str | None = None) -> dict:
     r = await client.post(
         f"{API}/auth/signup",
-        json={"org_name": org, "name": name, "email": email or unique_email("admin"), "password": "password123"},
+        json={"org_name": org, "name": name, "email": email or unique_email("admin"), "password": PASSWORD},
     )
     assert r.status_code == 201, r.text
     return r.json()
@@ -53,7 +55,7 @@ async def invite(
 
 
 async def accept(client: httpx.AsyncClient, token: str, name: str = "New User") -> httpx.Response:
-    return await client.post(f"{API}/invites/{token}/accept", json={"name": name, "password": "password123"})
+    return await client.post(f"{API}/invites/{token}/accept", json={"name": name, "password": PASSWORD})
 
 
 async def add_user(

@@ -16,6 +16,11 @@ os.environ["STORAGE_CONTAINER"] = "attachments-test"
 # Inside Docker the browser-facing address (localhost:10000) is unreachable; use the service name.
 os.environ["BLOB_PUBLIC_ENDPOINT"] = "http://azurite:10000/devstoreaccount1"
 os.environ["ENVIRONMENT"] = "local"
+# Each test makes its own organisation through sign-up (off in real use, 5A).
+os.environ["ALLOW_SIGNUP"] = "true"
+# Tests set the built-in admin passwords themselves; ignore the ones in .env.
+os.environ["ORG_ADMIN_PASSWORD"] = ""
+os.environ["DEV_ORG_ADMIN_PASSWORD"] = ""
 
 import httpx  # noqa: E402
 import pytest  # noqa: E402
@@ -61,7 +66,7 @@ async def _storage():
 async def _clean(owner_engine):
     """Every test starts with empty tables (sign-ins go too: sessions cascade from users)."""
     async with owner_engine.begin() as conn:
-        await conn.execute(text("TRUNCATE organizations CASCADE"))
+        await conn.execute(text("TRUNCATE organizations, login_throttle CASCADE"))
     yield
 
 

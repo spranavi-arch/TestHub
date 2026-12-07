@@ -28,6 +28,8 @@ class UserOut(ORMModel):
     locale: str
     timezone: str
     theme: str
+    is_builtin: bool = False
+    must_change_password: bool = False
 
 
 class OrgOut(ORMModel):
@@ -63,3 +65,16 @@ class ProfileUpdate(BaseModel):
 class PasswordChange(BaseModel):
     current_password: str = Field(max_length=200)
     new_password: Password
+
+
+class ForgotPasswordIn(BaseModel):
+    email: EmailStr
+
+
+class ResetPasswordIn(BaseModel):
+    password: Password
+
+
+class ResetLinkOut(BaseModel):
+    status: Literal["valid", "used", "expired", "invalid"]
+    email: str | None = None

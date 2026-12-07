@@ -15,10 +15,12 @@ export function Login() {
   const [password, setPassword] = useState("");
   const queryClient = useQueryClient();
   const navigate = useNavigate();
-  const from = (useLocation().state as { from?: string } | null)?.from ?? "/projects";
+  const from =
+    (useLocation().state as { from?: string } | null)?.from ?? "/projects";
 
   const login = useMutation({
-    mutationFn: () => api<Me>("/auth/login", { method: "POST", body: { email, password } }),
+    mutationFn: () =>
+      api<Me>("/auth/login", { method: "POST", body: { email, password } }),
     onSuccess: (me) => {
       queryClient.setQueryData(keys.me, me);
       navigate(from, { replace: true });
@@ -33,19 +35,20 @@ export function Login() {
   return (
     <AuthLayout
       title="Sign in"
-      subtitle={
-        <>
-          New here?{" "}
-          <Link to="/signup" className="font-medium text-brand hover:underline">
-            Create an organization
-          </Link>
-        </>
-      }
+      subtitle="New here? Ask an administrator to invite you: the invitation email has a link to set up your account."
     >
       <form onSubmit={submit} className="space-y-4">
         <FormError message={login.error ? errorText(login.error) : null} />
         <Field label="Email" htmlFor="email">
-          <Input id="email" type="email" autoComplete="email" required autoFocus value={email} onChange={(e) => setEmail(e.target.value)} />
+          <Input
+            id="email"
+            type="email"
+            autoComplete="email"
+            required
+            autoFocus
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+          />
         </Field>
         <Field label="Password" htmlFor="password">
           <Input
@@ -60,6 +63,14 @@ export function Login() {
         <Button type="submit" className="w-full" loading={login.isPending}>
           Sign in
         </Button>
+        <p className="text-center text-sm">
+          <Link
+            to="/forgot-password"
+            className="font-medium text-brand hover:underline"
+          >
+            Forgot password?
+          </Link>
+        </p>
       </form>
     </AuthLayout>
   );

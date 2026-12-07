@@ -8,7 +8,9 @@ import { useEffect, useMemo } from "react";
 
 import { api } from "./client";
 import type {
+  AdminApiToken,
   ApiTokenInfo,
+  TokenPolicy,
   ProjectPerson,
   SearchResult,
   Activity,
@@ -119,6 +121,8 @@ export const keys = {
   notificationPrefs: ["me", "notification-preferences"] as const,
   recycleBin: ["admin", "recycle-bin"] as const,
   tokens: ["me", "tokens"] as const,
+  tokenPolicy: ["me", "tokens", "policy"] as const,
+  adminTokens: ["admin", "tokens"] as const,
   projectDashboard: (id: string, days: number) =>
     ["projects", id, "dashboard", days] as const,
   matrix: (id: string, params: Record<string, unknown>) =>
@@ -674,6 +678,18 @@ export const useTokens = () =>
   useQuery({
     queryKey: keys.tokens,
     queryFn: () => api<ApiTokenInfo[]>("/me/tokens"),
+  });
+
+export const useTokenPolicy = () =>
+  useQuery({
+    queryKey: keys.tokenPolicy,
+    queryFn: () => api<TokenPolicy>("/me/tokens/policy"),
+  });
+
+export const useAdminTokens = () =>
+  useQuery({
+    queryKey: keys.adminTokens,
+    queryFn: () => api<AdminApiToken[]>("/admin/tokens"),
   });
 
 export const useSearch = (q: string) =>

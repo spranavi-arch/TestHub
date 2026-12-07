@@ -7,6 +7,7 @@ import {
   ChevronsUpDown,
   CircleDot,
   Cog,
+  KeyRound,
   Layers,
   ListPlus,
   Tags,
@@ -328,6 +329,9 @@ export function AppShell() {
               </SideLink>
               <SideLink to="/admin/settings" icon={Settings}>
                 Settings
+              </SideLink>
+              <SideLink to="/admin/api-tokens" icon={KeyRound}>
+                API tokens
               </SideLink>
               <SideLink to="/admin/jobs" icon={Cog}>
                 Jobs

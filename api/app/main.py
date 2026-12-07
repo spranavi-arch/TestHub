@@ -12,8 +12,10 @@ from app.config import settings
 from app.core.storage import ensure_storage
 from app.db import system_engine
 from app.mcp.server import endpoint as mcp_endpoint
+from app.core.bootstrap import ensure_fixed_orgs
 from app.routers import (
     admin_data,
+    admin_tokens,
     attachments,
     auth,
     cases,
@@ -45,8 +47,25 @@ logging.getLogger("azure").setLevel(logging.WARNING)  # the SDK logs every HTTP 
 log = logging.getLogger("testhub")
 
 
+def check_production_settings() -> None:
+    """Refuse to start a deployed copy with settings that are only safe on a developer's machine."""
+    if settings.environment == "local":
+        return
+    problems = []
+    if not settings.cookie_secure:
+        problems.append("COOKIE_SECURE must be true")
+    if settings.allow_signup:
+        problems.append("ALLOW_SIGNUP must be false")
+    if not settings.web_url.startswith("https://"):
+        problems.append("WEB_URL must start with https://")
+    if problems:
+        raise RuntimeError("Unsafe settings for a deployed TestHub: " + "; ".join(problems))
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
+    check_production_settings()
+    await ensure_fixed_orgs()
     try:
         await ensure_storage()
     except Exception:  # the API still starts; attachment calls fail until storage is reachable
@@ -94,6 +113,29 @@ async def reject_foreign_origins(request: Request, call_next):
     return await call_next(request)
 
 
+_SECURITY_HEADERS = {
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "strict-origin-when-cross-origin",
+    "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+}
+# The API only returns JSON (and redirects), so nothing it sends should run scripts or be framed.
+# The docs page loads Swagger UI's scripts, so it is left without this policy.
+_API_CSP = "default-src 'none'; frame-ancestors 'none'"
+
+
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    response = await call_next(request)
+    for name, value in _SECURITY_HEADERS.items():
+        response.headers.setdefault(name, value)
+    if not request.url.path.startswith("/api/docs"):
+        response.headers.setdefault("Content-Security-Policy", _API_CSP)
+    if settings.cookie_secure:  # only over HTTPS: tells browsers never to use plain HTTP for this site
+        response.headers.setdefault("Strict-Transport-Security", "max-age=31536000")
+    return response
+
+
 @app.get("/health", tags=["health"])
 async def health() -> dict:
     async with system_engine.connect() as conn:
@@ -125,6 +167,7 @@ api.include_router(notifications.router)
 api.include_router(admin_data.router)
 api.include_router(project_dashboard.router)
 api.include_router(tokens.router)
+api.include_router(admin_tokens.router)
 api.include_router(search.router)
 api.include_router(overview.router)
 api.include_router(reports.router)

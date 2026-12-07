@@ -159,4 +159,4 @@ async def test_auto_issue_on_failed_setting(client, proj):  # noqa: F811
     assert "Broken again" in detail["description"] and detail["events"][0]["data"] == {"automatic": True}
     # Turning it off again stops it; other settings are kept.
     r = await client.patch(f"{API}/admin/settings", json={"auto_issue_on_failed": False})
-    assert r.json() == {"default_estimate_minutes": None, "auto_issue_on_failed": False}
+    assert (r.json()["default_estimate_minutes"], r.json()["auto_issue_on_failed"]) == (None, False)

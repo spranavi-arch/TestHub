@@ -7,7 +7,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.activity import log_activity
-from app.core.tenancy import get_current_user, get_db, require_admin
+from app.core.tenancy import get_current_user, get_db, require_admin, token_policy
 from app.models import Organization, ResultStatus, User
 from app.schemas.runs import OrgSettings, OrgSettingsUpdate, StatusCreate, StatusesPut, StatusOut, StatusPatch
 
@@ -133,6 +133,7 @@ def _settings_out(settings: dict) -> OrgSettings:
     return OrgSettings(
         default_estimate_minutes=settings.get("default_estimate_minutes"),
         auto_issue_on_failed=bool(settings.get("auto_issue_on_failed", False)),
+        **token_policy(settings),
     )
 
 
@@ -142,8 +143,9 @@ async def update_settings(
 ) -> OrgSettings:
     org = await db.get(Organization, user.org_id)
     data = body.model_dump(exclude_unset=True)
-    if data.get("auto_issue_on_failed", False) is None:
-        data.pop("auto_issue_on_failed")
+    for key in ("auto_issue_on_failed", "api_tokens_enabled", "mcp_enabled", "tokens_read_only", "max_token_days"):
+        if key in data and data[key] is None:
+            data.pop(key)
     org.settings = {**(org.settings or {}), **data}
     await db.flush()
     await log_activity(
