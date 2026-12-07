@@ -80,8 +80,9 @@ async def test_report_is_built_and_downloaded(client, proj, make_client, rendere
     assert (await other.get(f"{API}/jobs/{job_id}/download", follow_redirects=False)).status_code == 404
     assert (await other.post(f"{API}/runs/{run['id']}/report")).status_code == 404
 
-    # After 7 days the file is deleted and the download says so.
-    assert await run_report.expire_reports(now=datetime.now(UTC) + timedelta(days=8)) == 1
+    # Kept for a day; after that the file is deleted and the download says so.
+    assert await run_report.expire_reports(now=datetime.now(UTC) + timedelta(hours=12)) == 0
+    assert await run_report.expire_reports(now=datetime.now(UTC) + timedelta(days=1, hours=1)) == 1
     r = await client.get(f"{API}/jobs/{job_id}/download", follow_redirects=False)
     assert r.status_code == 409 and "expired" in r.json()["detail"]
 

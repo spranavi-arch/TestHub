@@ -202,7 +202,7 @@ We build a single **FastAPI** service on **Azure Container Apps**, with a queue-
 | Database | Azure Database for PostgreSQL Flexible Server | RLS for tenancy, jsonb + GIN for custom fields |
 | Queue and worker | A `jobs` table in Postgres, claimed with `FOR UPDATE SKIP LOCKED`, and one worker container | No extra service to pay for or run; a job is saved in the same transaction as the change that caused it. Decided 2026-12-03 instead of Azure Service Bus, which is only worth it at far higher volume (swap the `enqueue()` adapter if that day comes) |
 | Files | Azure Blob Storage with SAS upload URLs | Browser uploads straight to storage |
-| Cache | Azure Cache for Redis | Dashboard caching and API rate limits |
+| Sessions and rate limits | Postgres (`sessions` table; a per-minute counter on `api_tokens`) | Decided 2026-12-07: Redis removed. One service fewer to run and pay for (no Azure Cache for Redis), and sign-ins survive restarts. Writes are throttled to at most one a minute per browser. |
 | Auth | Sessions + hashed API tokens (Phase 3); SSO later | Same API for UI and automation |
 | PDF | Playwright (headless Chromium) in the worker | Reports reuse the web UI's chart components |
 | AI | LangGraph agent + LiteLLM proxy | Model choice stays open |
@@ -322,7 +322,7 @@ The plan has **six phases** (re-planned 2026-12-04, see below). Each phase ends 
 | 5. Go live | Not started. |
 
 **How Phase 0 differs from the steps below:**
-- It runs locally in Docker, because there is no Azure account yet: Postgres, Redis, Azurite (blob storage) and Mailpit (email). Moving to Azure means changing `.env` values only; see README.
+- It runs locally in Docker, because there is no Azure account yet: Postgres, Azurite (blob storage) and Mailpit (email). Redis was used for sessions until 2026-12-07, when it was removed. Moving to Azure means changing `.env` values only; see README.
 - Deferred to the phase that first needs them:
   - The background worker: added in slice 2A as a Postgres-backed job queue (a `jobs` table and one `worker` container; no Service Bus). It runs large CSV imports, sends all emails (invites and notifications, since 2C) and removes purged attachment files.
   - `cli/`: dropped for now (no integrations, 2026-12-04).
@@ -335,7 +335,7 @@ The plan has **six phases** (re-planned 2026-12-04, see below). Each phase ends 
 ### Phase 0: Foundations (weeks 1–2)
 1. Pick the product name and set up the design system: tokens, table, form, drawer and modal components.
 2. Create a monorepo with `api/` (FastAPI), `web/` (React), `cli/` (Node), and `infra/` (Bicep).
-3. Stand up Postgres, Blob storage, Redis and Container Apps (API, worker, web) for dev and staging, with CI/CD.
+3. Stand up Postgres, Blob storage and Container Apps (API, worker, web) for dev and staging, with CI/CD.
 4. Build tenancy: organisations, users, invite flow, email + password login, sessions, the RLS policy on `org_id`.
 5. Build the permission engine: roles, `project_members`, a `require("test_case.edit", project_id)` dependency used on every route.
 6. Set up the activity log writer, soft delete with `deleted_at`, the key counter service and the attachment upload flow.
@@ -374,7 +374,7 @@ The plan has **six phases** (re-planned 2026-12-04, see below). Each phase ends 
 **Re-planned 2026-12-04:** no tool integrations for now (Azure DevOps, Playwright and JUnit import, the CLI, Teams and Slack, webhooks), and no AI assistant (including AI Analyze on requirements). Instead, TestHub connects to Claude through an MCP server. The earlier Phase 3 and 4 lists are replaced by the three phases below.
 
 ### Phase 3: API tokens and MCP (about 1–2 weeks)
-1. **3A API tokens:** personal tokens in Profile (read-only or read-write, expiry, revoke, last used), accepted as `Authorization: Bearer` on the API; API docs pages; rate limits in Redis.
+1. **3A API tokens:** personal tokens in Profile (read-only or read-write, expiry, revoke, last used), accepted as `Authorization: Bearer` on the API; API docs pages; rate limits (in Redis at first; in Postgres since 2026-12-07).
 2. **3B MCP server:** a streamable-HTTP `/api/mcp` endpoint on the API, using the official Python MCP SDK. Tools call the same code and permission checks as the web app, so Claude can do only what the token's owner can do, and its changes are audited under that person. Read tools (projects, cases, runs, results, issues, requirements, dashboard numbers) and write tools (create or update cases, create runs, assign, add results, create issues, comment); no delete tools. Setup steps for Claude Code.
 
 **Gate D:** from Claude Code, ask what failed in a project's last run and create and assign a run; answers match the web app, and a Tester's token is refused writes its role doesn't allow.
@@ -407,7 +407,7 @@ The plan has **six phases** (re-planned 2026-12-04, see below). Each phase ends 
      - failed and blocked cases, each with its latest comment, author and linked issues;
      - every case in the run.
    - **Same rules as the screen:** other people's time needs Dashboard › View, and need-to-know roles get only their own cases.
-   - **File lifetime:** files are kept 7 days, then the worker deletes them and the download says the PDF has expired.
+   - **File lifetime:** files are kept 1 day (7 until 2026-12-07), then the worker deletes them and the download says the PDF has expired.
    - **Claude tools merged from 71 to 59** (25 read, 32 write, 2 delete), because the user found 71 too many:
      - `get` takes any key;
      - `delete` moves several items of mixed kinds to the recycle bin in one call;

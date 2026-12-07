@@ -26,7 +26,7 @@ from app.db import SystemSession
 from app.models import Issue, Job, Organization, Result, ResultIssue, RunCase, User
 
 KIND = "run.report_pdf"
-REPORT_DAYS = 7
+REPORT_DAYS = 1
 MAX_CASES = 2000
 TEMPLATES = Environment(
     loader=FileSystemLoader(Path(__file__).resolve().parent.parent / "templates"),

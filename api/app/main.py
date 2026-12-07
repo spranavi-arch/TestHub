@@ -9,7 +9,6 @@ from sqlalchemy import text
 from starlette.routing import Route
 
 from app.config import settings
-from app.core.security import get_redis
 from app.core.storage import ensure_storage
 from app.db import system_engine
 from app.mcp.server import endpoint as mcp_endpoint
@@ -99,7 +98,6 @@ async def reject_foreign_origins(request: Request, call_next):
 async def health() -> dict:
     async with system_engine.connect() as conn:
         await conn.execute(text("SELECT 1"))
-    await get_redis().ping()
     return {"status": "ok", "app": settings.app_name}
 
 

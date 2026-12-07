@@ -82,7 +82,7 @@ async def signup(body: SignupIn, response: Response, db: AsyncSession = Depends(
         db, org_id=org.id, actor_id=user.id, action="org.created", entity_type="organization",
         entity_id=org.id, diff={"name": org.name},
     )
-    set_session_cookie(response, await create_session(user.id, org.id))
+    set_session_cookie(response, await create_session(user.id, org.id, db))
     return await build_me(db, user)
 
 
@@ -96,7 +96,7 @@ async def login(body: LoginIn, response: Response, db: AsyncSession = Depends(ge
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid email or password")
     if not user.is_active:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "This account has been deactivated")
-    set_session_cookie(response, await create_session(user.id, user.org_id))
+    set_session_cookie(response, await create_session(user.id, user.org_id, db))
     return await build_me(db, user)
 
 

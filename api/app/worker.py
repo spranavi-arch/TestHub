@@ -10,10 +10,11 @@ import time
 
 from app.core.jobs import fail_stale_jobs, run_pending_jobs
 from app.core.run_report import expire_reports
+from app.core.security import expire_sessions
 
 log = logging.getLogger("testhub.worker")
 POLL_SECONDS = 1.0
-CLEANUP_SECONDS = 3600  # report PDFs older than 7 days are deleted at start-up, then hourly
+CLEANUP_SECONDS = 3600  # expired report PDFs and sign-ins are deleted at start-up, then hourly
 
 
 async def main() -> None:
@@ -53,6 +54,11 @@ async def main() -> None:
                     log.info("Deleted %s expired report PDF(s)", expired)
             except Exception:  # noqa: BLE001
                 log.exception("Could not delete expired report PDFs")
+            try:
+                if ended := await expire_sessions():
+                    log.info("Deleted %s expired sign-in(s)", ended)
+            except Exception:  # noqa: BLE001
+                log.exception("Could not delete expired sign-ins")
         try:
             ran = await run_pending_jobs()
         except Exception:  # noqa: BLE001 - e.g. the database restarting: wait and try again

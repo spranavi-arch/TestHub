@@ -5,7 +5,6 @@ x-api-env: &api-env
   DATABASE_URL_OWNER: postgresql+asyncpg://${POSTGRES_USER:-testhub}:${POSTGRES_PASSWORD:-testhub}@db:5432/${POSTGRES_DB:-testhub}
   DATABASE_URL_APP: postgresql+asyncpg://${APP_DB_ROLE:-testhub_app}:${APP_DB_PASSWORD:-testhub_app}@db:5432/${POSTGRES_DB:-testhub}
   APP_DB_ROLE: ${APP_DB_ROLE:-testhub_app}
-  REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
   STORAGE_CONNECTION_STRING: ${STORAGE_CONNECTION_STRING:-DefaultEndpointsProtocol=http;AccountName=devstoreaccount1;AccountKey=Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==;BlobEndpoint=http://azurite:10000/devstoreaccount1;}
   BLOB_PUBLIC_ENDPOINT: ${BLOB_PUBLIC_ENDPOINT:-http://localhost:10000/devstoreaccount1}
   STORAGE_CONTAINER: ${STORAGE_CONTAINER:-attachments}
@@ -41,15 +40,6 @@ services:
       timeout: 3s
       retries: 20
 
-  redis:
-    image: redis:7-alpine
-    ports: ["6379:6379"]
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 3s
-      timeout: 3s
-      retries: 20
-
   azurite:
     image: mcr.microsoft.com/azure-storage/azurite
     command: azurite-blob --blobHost 0.0.0.0 --blobPort 10000 --location /data --loose --skipApiVersionCheck
@@ -72,7 +62,6 @@ services:
       - ./api:/app
     depends_on:
       db: { condition: service_healthy }
-      redis: { condition: service_healthy }
       azurite: { condition: service_started }
       mailpit: { condition: service_started }
     healthcheck:

@@ -12,7 +12,6 @@ from pathlib import Path
 os.environ["DATABASE_URL_OWNER"] = os.environ["TEST_DATABASE_URL_OWNER"]
 os.environ["DATABASE_URL_APP"] = os.environ["TEST_DATABASE_URL_APP"]
 os.environ["DB_DISABLE_POOL"] = "true"
-os.environ["REDIS_URL"] = "redis://redis:6379/1"
 os.environ["STORAGE_CONTAINER"] = "attachments-test"
 # Inside Docker the browser-facing address (localhost:10000) is unreachable; use the service name.
 os.environ["BLOB_PUBLIC_ENDPOINT"] = "http://azurite:10000/devstoreaccount1"
@@ -24,7 +23,6 @@ from sqlalchemy import text  # noqa: E402
 from sqlalchemy.ext.asyncio import create_async_engine  # noqa: E402
 from sqlalchemy.pool import NullPool  # noqa: E402
 
-from app.core.security import get_redis, reset_redis_client  # noqa: E402
 from app.core.storage import ensure_storage  # noqa: E402
 from app.main import app  # noqa: E402
 
@@ -56,16 +54,14 @@ async def owner_engine():
 
 @pytest.fixture(scope="session", autouse=True)
 async def _storage():
-    reset_redis_client()
     await ensure_storage()
 
 
 @pytest.fixture(autouse=True)
 async def _clean(owner_engine):
-    """Every test starts with empty tables and an empty session store."""
+    """Every test starts with empty tables (sign-ins go too: sessions cascade from users)."""
     async with owner_engine.begin() as conn:
         await conn.execute(text("TRUNCATE organizations CASCADE"))
-    await get_redis().flushdb()
     yield
 
 

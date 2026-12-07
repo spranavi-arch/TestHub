@@ -28,8 +28,6 @@ class Settings(BaseSettings):
     # Tests use NullPool so connections never outlive an event loop.
     db_disable_pool: bool = False
 
-    redis_url: str = "redis://redis:6379/0"
-
     web_url: str = "http://localhost:5173"
     cors_origins: list[str] = ["http://localhost:5173"]
     cookie_name: str = "testhub_session"

@@ -7,7 +7,6 @@ Everything runs locally in Docker. Where the plan calls for Azure services, a lo
 | Azure service (from the plan) | Local stand-in |
 |---|---|
 | Azure Database for PostgreSQL | `postgres:16` container |
-| Azure Cache for Redis | `redis:7` container |
 | Blob Storage | Azurite (Microsoft's storage emulator) |
 | Communication Services email | Mailpit (catches every email, has a web inbox) |
 
@@ -44,7 +43,7 @@ The product name is set in one place on each side: `APP_NAME` in [api/app/config
 docker compose run --rm api pytest
 ```
 
-The tests run against a separate `testhub_test` database and Redis db 1, so they never touch your dev data. Mailpit must be running, because the invite test reads the email from its API. The suite covers:
+The tests run against a separate `testhub_test` database, so they never touch your dev data. Mailpit must be running, because the invite test reads the email from its API. The suite covers:
 
 - **Auth:** sign up, log in, log out, deactivated users, password change.
 - **Tenant isolation:** checked through the API and also with direct SQL as the restricted database role.
@@ -69,7 +68,7 @@ docker compose exec web npx vite build
 - **Multi-tenancy:** every tenant table has `org_id`, protected by Postgres row-level security.
   - The API's normal connection uses the `testhub_app` role, which has no superuser or BYPASSRLS rights, and sets `app.org_id` for each transaction.
   - The owner connection is used only where the org isn't known yet: sign-up, login and invite acceptance.
-- **Sessions:** a random ID in Redis with a 14-day sliding expiry, sent as an HttpOnly, SameSite=Lax cookie. Requests that change data must send an `Origin` that is in `CORS_ORIGINS`.
+- **Sessions:** a random ID whose SHA-256 hash is stored in the Postgres `sessions` table (no Redis since 2026-12-07), with a 14-day sliding expiry (pushed forward at most once a minute; the worker deletes expired rows hourly), sent as an HttpOnly, SameSite=Lax cookie. Requests that change data must send an `Origin` that is in `CORS_ORIGINS`.
 - **Permissions:** roles hold `area.action` strings such as `test_case.edit`, and a user has one role per project. Org admins pass every check. Non-members get 404 and members without the permission get 403. The web app hides what you can't do, and the API enforces it either way.
 - **Seeded roles:** each new org gets **Tester** (view projects, test cases and test runs) and **Lead** (view and edit everything). Admins can edit both or add new ones under Admin › Roles.
 
@@ -286,7 +285,7 @@ The claude.ai and Claude Desktop connectors need TestHub on a public HTTPS addre
    - every case in the run, on its own page.
 3. Sign in as a Tester and download the same run's PDF. The workload shows "hidden" for other people's time, like the screen does.
 4. A role without Test cases › View (need to know) gets only the cases assigned to them.
-5. PDFs are kept 7 days. After that the download link says the PDF has expired: click **PDF** again.
+5. PDFs are kept 1 day (shortened from 7 on 2026-12-07: nothing lists old reports, so they're only for the download that follows). After that the download link says the PDF has expired: click **PDF** again.
 6. In Claude Code:
    - ask "show me MM-7 and MM-I1": it uses `get`;
    - ask "lock MM-R5, then unlock it": it uses `lock_run`;
@@ -302,7 +301,7 @@ The claude.ai and Claude Desktop connectors need TestHub on a public HTTPS addre
    - It appears in the run's result buttons. Recording it raises the run's % complete, but never % passed or failed. Requirements count it as in progress.
    - **Deactivate** it: it leaves the result buttons and moves to **Inactive**, while results already recorded still show "Deferred". **Reactivate** brings it back.
    - Up to 5 custom statuses. The built-in five can be renamed and recoloured but keep their meaning.
-5. **Notifications:** the bell polls a small summary every 30 seconds while the tab is visible and loads the list only when something changed. Mention someone in a comment; within 30 seconds their bell shows it. Polling is kept on purpose; live push (server-sent events) would need long-lived connections and Redis fan-out, which isn't worth it for a bell that may be 30 seconds late.
+5. **Notifications:** the bell polls a small summary every 30 seconds while the tab is visible and loads the list only when something changed. Mention someone in a comment; within 30 seconds their bell shows it. Polling is kept on purpose; live push (server-sent events) would need long-lived connections and a message fan-out between API servers, which isn't worth it for a bell that may be 30 seconds late.
 6. **Filters (checked across the app on 2026-12-04):**
    - Searching for `%` or `_` finds those characters literally, and searching descriptions ignores HTML tags (searching "strong" no longer matches bold text).
    - A key from another project (`PP-3` while in MM) no longer matches a case with the same number.
@@ -328,7 +327,6 @@ These were decided against for now (2026-12-04) and may come back later:
 Point these `.env` values at the Azure resources. No code changes are needed.
 
 - `DATABASE_URL_OWNER` and `DATABASE_URL_APP`: in compose these are built from the `POSTGRES_*` and `APP_DB_*` values with host `db`. For Azure, set both URLs directly on the API. Create the `testhub_app` role the same way [docker/postgres/init.sh](docker/postgres/init.sh) does.
-- `REDIS_URL`: use `rediss://…` for Azure Cache.
 - `STORAGE_CONNECTION_STRING`, and set `BLOB_PUBLIC_ENDPOINT` to the account's blob URL.
 - `SMTP_*`: Azure Communication Services supports SMTP.
 - `WEB_URL`, `CORS_ORIGINS`, and `COOKIE_SECURE=true`.

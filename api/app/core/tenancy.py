@@ -11,16 +11,28 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 
 from fastapi import Depends, HTTPException, Request, status
-from sqlalchemy import select, text, update
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
-from app.core.security import destroy_session, get_redis, hash_token, load_session
+from app.core.security import destroy_session, hash_token, load_session
 from app.db import AppSession, SystemSession
 from app.models import ApiToken, User
 
 TOKEN_PREFIX = "thp_"
 READ_METHODS = {"GET", "HEAD", "OPTIONS"}
+
+_COUNT_TOKEN_REQUEST = text(
+    """
+    UPDATE api_tokens SET
+        rate_count   = CASE WHEN rate_window = :w THEN rate_count + 1 ELSE 1 END,
+        rate_window  = :w,
+        last_used_at = CASE WHEN last_used_at IS NULL OR last_used_at < now() - interval '60 seconds'
+                            THEN now() ELSE last_used_at END
+    WHERE id = :id
+    RETURNING rate_count
+    """
+)
 
 
 @dataclass(frozen=True)
@@ -56,19 +68,14 @@ async def _token_auth(request: Request, value: str) -> AuthContext:
     if token.scope == "read" and request.method not in READ_METHODS:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "This token is read-only")
 
-    r = get_redis()
+    # One atomic statement counts this request in the current minute (the row lock keeps the
+    # count exact across API replicas) and writes "last used" at most once a minute.
     window = int(time.time() // 60)
-    key = f"rl:token:{token.id}:{window}"
-    count = await r.incr(key)
-    if count == 1:
-        await r.expire(key, 61)
+    async with SystemSession() as sysdb, sysdb.begin():
+        count = await sysdb.scalar(_COUNT_TOKEN_REQUEST, {"id": token.id, "w": window})
     if count > settings.token_rate_limit_per_minute:
         retry = str(60 - int(time.time()) % 60)
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "Too many requests for this token", {"Retry-After": retry})
-    # "Last used" is written at most once a minute per token.
-    if await r.set(f"tok_used:{token.id}", "1", nx=True, ex=60):
-        async with SystemSession() as sysdb, sysdb.begin():
-            await sysdb.execute(update(ApiToken).where(ApiToken.id == token.id).values(last_used_at=now))
     return AuthContext(user_id=token.user_id, org_id=token.org_id, token_id=token.id, scope=token.scope)
 
 

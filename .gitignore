@@ -23,3 +23,6 @@ Thumbs.db
 
 # Reference screenshots of a third-party app (contain colleague data) - keep local only
 Screenshots/
+
+# Personal notes and interview prep: never commit
+PROJECT_GUIDE.md

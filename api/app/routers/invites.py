@@ -238,5 +238,5 @@ async def accept_invite(
 
     invite.accepted_at = datetime.now(UTC)
     await db.flush()
-    set_session_cookie(response, await create_session(user.id, org_id))
+    set_session_cookie(response, await create_session(user.id, org_id, db))
     return await build_me(db, user)
