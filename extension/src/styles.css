@@ -1,0 +1,84 @@
+@import "tailwindcss";
+
+/* The same tokens as the web app (web/src/index.css); dark follows the system setting. */
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme inline {
+  --color-bg: var(--th-bg);
+  --color-surface: var(--th-surface);
+  --color-surface-2: var(--th-surface-2);
+  --color-border: var(--th-border);
+  --color-fg: var(--th-fg);
+  --color-muted: var(--th-muted);
+  --color-brand: var(--th-brand);
+  --color-brand-hover: var(--th-brand-hover);
+  --color-brand-soft: var(--th-brand-soft);
+  --color-on-brand: var(--th-on-brand);
+  --color-danger: var(--th-danger);
+  --color-danger-soft: var(--th-danger-soft);
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+:root {
+  --th-bg: #f3f5f7;
+  --th-surface: #ffffff;
+  --th-surface-2: #f8fafb;
+  --th-border: #e1e6ea;
+  --th-fg: #0f1b20;
+  --th-muted: #5b6b73;
+  --th-brand: #0f766e;
+  --th-brand-hover: #115e59;
+  --th-brand-soft: #d5f5ef;
+  --th-on-brand: #ffffff;
+  --th-danger: #c62828;
+  --th-danger-soft: #fdecec;
+  color-scheme: light;
+}
+
+.dark {
+  --th-bg: #0a1114;
+  --th-surface: #111b1f;
+  --th-surface-2: #152227;
+  --th-border: #24353b;
+  --th-fg: #e4ecee;
+  --th-muted: #93a6ab;
+  --th-brand: #2dd4bf;
+  --th-brand-hover: #5eead4;
+  --th-brand-soft: #123c38;
+  --th-on-brand: #04201d;
+  --th-danger: #f87171;
+  --th-danger-soft: #3a1717;
+  color-scheme: dark;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--th-bg);
+  color: var(--th-fg);
+  font-family: var(--font-sans);
+  font-size: 13px;
+}
+
+/* Results and steps arrive as sanitised HTML from the API. */
+.rich p {
+  margin: 0 0 0.35rem;
+}
+.rich ul,
+.rich ol {
+  margin: 0 0 0.35rem 1.1rem;
+}
+.rich img {
+  max-width: 100%;
+}
+
+/* @mentions in result comments */
+.rich span[data-type="mention"] {
+  color: var(--color-brand);
+  font-weight: 500;
+}

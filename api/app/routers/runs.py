@@ -1,6 +1,7 @@
 """Test runs, the cases inside them, and results.
 
-Permissions (rule 4): adding a result needs only Test Run › View. Creating a run, changing its
+Permissions (rule 4, changed 2026-12-08): with Test Run › View a tester records results only on cases
+assigned to them; Test Run › Edit (Leads, admins) records on any case. Creating a run, changing its
 selection, assigning and locking need Test Run › Edit; deleting needs Test Run › Delete.
 """
 
@@ -17,6 +18,7 @@ from app.core.activity import log_activity
 from app.core.cases import case_key
 from app.core.custom_fields import applicable_fields, clean_values
 from app.core.keys import next_number
+from app.core.mentions import notify_mentions
 from app.core.notify import notify
 from app.core.permissions import Access, load_for, require_access
 from app.core.richtext import clean_html
@@ -60,6 +62,7 @@ from app.schemas.runs import (
     AssigneeOut,
     IssueRef,
     BulkResultIn,
+    BulkResultItem,
     BulkResultOut,
     ResultEdit,
     ResultIn,
@@ -107,6 +110,17 @@ async def load_run_case(db, user, run_case_id, permission) -> tuple[RunCase, Tes
     (rc, run), access = await load_for(db, user, _run_case, run_case_id, permission, "Test case not found in this run")
     _need_to_know(access, user, [rc])
     return rc, run, access
+
+
+NOT_YOURS = "You can record results only on test cases assigned to you. Ask a Lead to assign it to you."
+
+
+def _may_record(access: Access, user: User, run_cases: list[RunCase]) -> None:
+    """Rule 4: testers record results on their own cases; Test Run › Edit records on any case."""
+    if access.can("test_run.edit"):
+        return
+    if any(rc.assignee_id != user.id for rc in run_cases):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, NOT_YOURS)
 
 
 def _need_to_know(access: Access, user: User, run_cases: list[RunCase]) -> None:
@@ -222,6 +236,24 @@ async def list_runs(
         )
     ).all()
     return await _summaries(db, list(runs), access.project.key)
+
+
+async def _result_mentions(
+    db: AsyncSession, user: User, run: TestRun, access: Access, cases: list[RunCase], html: str, before: str = ""
+) -> None:
+    """@mentions in a result comment notify (bell and email) with a link to the result (5C)."""
+    if "mention" not in (html or ""):
+        return
+    where = f"{run_key(access.project.key, run.number)} {run.name}"
+    if len(cases) == 1:
+        tc = await db.get(TestCase, cases[0].case_id)
+        what, path = f"{case_key(access.project.key, tc.number)} {tc.title} in {where}", f"/projects/{run.project_id}/runs/{run.id}?case={cases[0].id}"
+    else:
+        what, path = f"{len(cases)} results in {where}", f"/projects/{run.project_id}/runs/{run.id}"
+    await notify_mentions(
+        db, actor=user, project_id=run.project_id, html=html, before=before,
+        title=f"{user.name} mentioned you on {what}", path=path,
+    )
 
 
 async def notify_assigned(db: AsyncSession, user: User, run: TestRun, access: Access, assignee_id, count: int) -> None:
@@ -461,7 +493,7 @@ def _run_case_query():
     return (
         select(
             RunCase, TestCase.number, TestCase.version_no, TestCase.deleted_at, TestCaseVersion,
-            Section.name, TestSuite.name, TestCaseType.name, Assignee.name,
+            Section.name, TestSuite.name, TestCaseType.name, Assignee.name, Section.id, Section.suite_id,
         )
         .join(TestCase, TestCase.id == RunCase.case_id)
         .join(TestCaseVersion, TestCaseVersion.id == RunCase.case_version_id)
@@ -473,9 +505,10 @@ def _run_case_query():
 
 
 def _run_case_out(row, project_key: str) -> RunCaseOut:
-    rc, number, latest_no, deleted_at, v, section, suite, type_name, assignee = row
+    rc, number, latest_no, deleted_at, v, section, suite, type_name, assignee, section_id, suite_id = row
     return RunCaseOut(
-        id=rc.id, case_id=rc.case_id, key=case_key(project_key, number), title=v.title, suite_name=suite,
+        id=rc.id, case_id=rc.case_id, key=case_key(project_key, number), title=v.title, suite_id=suite_id,
+        section_id=section_id, suite_name=suite,
         section_name=section, priority=v.priority, type_name=type_name, estimate_minutes=v.estimate_minutes,
         assignee_id=rc.assignee_id, assignee_name=assignee, status_id=rc.status_id, last_result_at=rc.last_result_at,
         version_no=v.version_no, latest_version_no=latest_no, case_deleted=deleted_at is not None,
@@ -642,14 +675,16 @@ async def result_values(db: AsyncSession, project_id: uuid.UUID, values, *, chec
 async def add_result(
     run_case_id: uuid.UUID, body: ResultIn, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)
 ) -> RunCaseDetail:
-    rc, run, access = await load_run_case(db, user, run_case_id, "test_run.view")  # rule 4: View is enough
+    rc, run, access = await load_run_case(db, user, run_case_id, "test_run.view")
     ensure_unlocked(run)
+    _may_record(access, user, [rc])
     chosen = await result_status(db, body.status_id)
     values = await result_values(db, access.project.id, body.custom_values)
     result = _new_result(user, rc, body, clean_html(body.comment), values)
     db.add(result)
     await db.flush()
     await auto_issues(db, user, run, access, chosen, [(rc, result)])
+    await _result_mentions(db, user, run, access, [rc], result.comment)
     await refresh_status(db, rc)
     run.updated_at = datetime.now(UTC)
     return await _detail(db, rc, run, access, user)
@@ -666,6 +701,7 @@ async def bulk_results(
     if len(cases) != len(set(body.run_case_ids)):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Some test cases were not found in this run")
     _need_to_know(access, user, list(cases))
+    _may_record(access, user, list(cases))
     comment = clean_html(body.comment)
     # Bulk results skip required result fields: one form can't sensibly fill them for every case.
     values = await result_values(db, access.project.id, body.custom_values, check_required=False)
@@ -673,10 +709,14 @@ async def bulk_results(
     db.add_all(result for _, result in made)
     await db.flush()
     await auto_issues(db, user, run, access, chosen, made)
+    await _result_mentions(db, user, run, access, list(cases), comment)
     for rc in cases:
         await refresh_status(db, rc)
     run.updated_at = datetime.now(UTC)
-    return BulkResultOut(count=len(cases))
+    # The ids let a client attach files to each new result (the browser extension, 5C).
+    return BulkResultOut(
+        count=len(cases), results=[BulkResultItem(run_case_id=rc.id, result_id=r.id) for rc, r in made]
+    )
 
 
 @router.patch("/results/{result_id}", response_model=RunCaseDetail)
@@ -689,7 +729,8 @@ async def edit_result(
         await result_status(db, data["status_id"])
         result.status_id = data["status_id"]
     if "comment" in data and data["comment"] is not None:
-        result.comment = clean_html(data["comment"])
+        before, result.comment = result.comment, clean_html(data["comment"])
+        await _result_mentions(db, user, run, access, [rc], result.comment, before)
     if "time_spent_min" in data:
         result.time_spent_min = data["time_spent_min"]
     if data.get("custom_values") is not None:

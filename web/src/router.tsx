@@ -15,6 +15,7 @@ import { AdminStatuses } from "./pages/admin/Statuses";
 import { AdminUsers } from "./pages/admin/Users";
 import { AcceptInvite } from "./pages/auth/AcceptInvite";
 import { Login } from "./pages/auth/Login";
+import { OAuthConsent } from "./pages/auth/OAuthConsent";
 import { ChangePassword } from "./pages/auth/ChangePassword";
 import { ForgotPassword } from "./pages/auth/ForgotPassword";
 import { ResetPassword } from "./pages/auth/ResetPassword";
@@ -44,6 +45,15 @@ export const router = createBrowserRouter([
     ),
   },
   { path: "/invite/:token", element: <AcceptInvite /> },
+  {
+    // An app (Claude, ChatGPT) asking to act as the signed-in person (5B).
+    path: "/oauth/consent/:id",
+    element: (
+      <RequireAuth>
+        <OAuthConsent />
+      </RequireAuth>
+    ),
+  },
   {
     path: "/welcome",
     element: (

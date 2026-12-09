@@ -14,8 +14,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.activity import log_activity
 from app.core.cases import case_key
+from app.core.mentions import mentionable
 from app.core.notify import notify
-from app.core.permissions import Access, check_access, effective_permissions
+from app.core.permissions import Access, check_access
 from app.core.richtext import clean_html, html_to_text, mentioned_ids
 from app.core.runs import run_key
 from app.core.tenancy import get_current_user, get_db
@@ -62,23 +63,9 @@ async def load_owner(db: AsyncSession, user: User, owner_type: str, owner_id: uu
     return Owner(owner_type, row.id, pid, label, path), access
 
 
-async def _members(db: AsyncSession, project_id: uuid.UUID, ids: set[str]) -> set[uuid.UUID]:
-    """The mentioned ids that belong to active people who can see the project."""
-    out: set[uuid.UUID] = set()
-    for raw in ids:
-        try:
-            uid = uuid.UUID(raw)
-        except ValueError:
-            continue
-        person = await db.get(User, uid)
-        if person and person.is_active and await effective_permissions(db, person, project_id) is not None:
-            out.add(uid)
-    return out
-
-
 async def _save_mentions(db: AsyncSession, comment: Comment, user: User, owner: Owner) -> None:
     """Store the comment's mentions and notify people mentioned for the first time in it."""
-    wanted = await _members(db, owner.project_id, mentioned_ids(comment.body))
+    wanted = await mentionable(db, owner.project_id, mentioned_ids(comment.body))
     current = set((await db.scalars(select(CommentMention.user_id).where(CommentMention.comment_id == comment.id))).all())
     for uid in current - wanted:
         await db.delete(await db.get(CommentMention, (comment.id, uid)))

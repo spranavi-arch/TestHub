@@ -26,3 +26,7 @@ Screenshots/
 
 # Personal notes and interview prep: never commit
 PROJECT_GUIDE.md
+
+# Browser extension builds (5C): made by `npm run zip`, never committed
+extension/*.zip
+web/public/extension/

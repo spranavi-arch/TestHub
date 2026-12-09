@@ -285,6 +285,8 @@ export interface TokenPolicy {
   mcp_enabled: boolean;
   tokens_read_only: boolean;
   max_token_days: TokenDays;
+  /** The TestHub browser extension (5C); not affected by the token or Claude switches. */
+  extension_enabled: boolean;
 }
 
 export interface OrgSettings extends TokenPolicy {
@@ -899,6 +901,36 @@ export interface ApiTokenCreated extends ApiTokenInfo {
 }
 
 export interface AdminApiToken extends ApiTokenInfo {
+  user_id: string;
+  user_name: string;
+  user_email: string;
+}
+
+// ------------------------------------------------------------------ connected apps (OAuth)
+export interface ConsentRequest {
+  status: "valid" | "expired" | "used" | "invalid";
+  /** "extension": TestHub's own browser extension, which always records results. */
+  kind: "mcp" | "extension";
+  app_name: string | null;
+  app_host: string | null;
+  user_name: string | null;
+  user_email: string | null;
+  org_name: string | null;
+  write_allowed: boolean;
+  /** Why the organisation doesn't allow connecting apps right now, if it doesn't. */
+  refused: string | null;
+}
+
+export interface Connection {
+  id: string;
+  app_name: string;
+  app_host: string;
+  scope: TokenScope;
+  created_at: string;
+  last_used_at: string | null;
+}
+
+export interface AdminConnection extends Connection {
   user_id: string;
   user_name: string;
   user_email: string;

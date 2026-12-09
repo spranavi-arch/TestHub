@@ -10,6 +10,7 @@ import {
   Paperclip,
   Pencil,
   Trash2,
+  UserRound,
   X,
 } from "lucide-react";
 import { useState } from "react";
@@ -38,7 +39,8 @@ import {
   CustomFieldsView,
   missingRequired,
 } from "../../components/CustomFields";
-import { RichTextEditor, RichTextView } from "../../components/RichText";
+import { CommentEditor } from "../../components/Comments";
+import { RichTextView } from "../../components/RichText";
 import { Button } from "../../components/ui/Button";
 import { FormError } from "../../components/ui/Field";
 import { Input, Select } from "../../components/ui/Input";
@@ -151,6 +153,13 @@ export function RunCasePanel({ runCaseId, projectId, onClose }: Props) {
           <p className="flex items-center gap-2 rounded-md border border-border bg-surface-2 px-3 py-2 text-sm">
             <Lock className="size-4 text-muted" /> This run is locked. Results
             can't be added or changed.
+          </p>
+        ) : !(can(me, projectId, "test_run.edit") || rc.assignee_id === me?.user.id) ? (
+          <p className="flex items-center gap-2 rounded-md border border-border bg-surface-2 px-3 py-2 text-sm">
+            <UserRound className="size-4 text-muted" />
+            {rc.assignee_name
+              ? `Assigned to ${rc.assignee_name}. Only they or a Lead can record results.`
+              : "Not assigned yet. Ask a Lead to assign it to you to record results."}
           </p>
         ) : (
           <AddResult
@@ -389,15 +398,13 @@ function AddResult({
         value={statusId}
         onChange={setStatusId}
       />
-      <RichTextEditor
+      <CommentEditor
         key={editorKey}
         projectId={projectId}
         label="Result comment"
         value={comment}
         onChange={setComment}
-        placeholder="What happened? Optional."
-        compact
-        allowImages={false}
+        placeholder="What happened? Optional. Type @ to mention someone."
       />
       <CustomFieldsForm
         key={`cf-${editorKey}`}
@@ -551,13 +558,12 @@ function ResultItem({
             value={statusId}
             onChange={setStatusId}
           />
-          <RichTextEditor
+          <CommentEditor
             projectId={projectId}
             label="Edit result comment"
             value={comment}
             onChange={setComment}
-            compact
-            allowImages={false}
+            placeholder="Type @ to mention someone."
           />
           <CustomFieldsForm
             fields={applicable}

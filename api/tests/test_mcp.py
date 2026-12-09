@@ -78,7 +78,7 @@ async def result(client, run_id, case_key, status_id, comment=""):
 async def test_needs_a_valid_token():
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://testserver") as raw:
         r = await raw.post("/api/mcp", json={})
-        assert r.status_code == 401 and r.headers["www-authenticate"] == "Bearer"
+        assert r.status_code == 401 and r.headers["www-authenticate"].startswith("Bearer resource_metadata=")
         r = await raw.post("/api/mcp", json={}, headers={"authorization": "Bearer thp_nope"})
         assert r.status_code == 401 and "isn't valid" in r.json()["detail"]
 
@@ -181,6 +181,9 @@ LEFT_OUT = {
     "POST /admin/users/{user_id}/unlock": "account security stays in the app",
     "POST /admin/users/{user_id}/reset-link": "account security stays in the app",
     "DELETE /admin/tokens/{token_id}": "tokens are managed in the app",
+    "POST /oauth/requests/{request_id}": "connecting an app is approved by the person in the app",
+    "DELETE /me/connections/{grant_id}": "connections are managed in the app",
+    "DELETE /admin/connections/{grant_id}": "connections are managed in the app",
     "POST /invites/{token}/accept": "needs a browser session",
     "PATCH /me": "your own profile",
     "POST /me/password": "needs a browser session",

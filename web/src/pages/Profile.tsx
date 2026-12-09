@@ -11,17 +11,23 @@ import { Checkbox, Input, Select } from "../components/ui/Input";
 import { useToast } from "../components/ui/Toast";
 import { applyTheme } from "../lib/theme";
 import { ApiTokens } from "./ApiTokens";
+import { BrowserExtension, ConnectedApps } from "./ConnectedApps";
 import { PageHeader } from "./PageHeader";
 
 function Section({
   title,
+  id,
   children,
 }: {
   title: string;
+  id?: string;
   children: React.ReactNode;
 }) {
   return (
-    <section className="rounded-lg border border-border bg-surface p-6">
+    <section
+      id={id}
+      className="scroll-mt-4 rounded-lg border border-border bg-surface p-6"
+    >
       <h2 className="mb-5 text-base font-semibold">{title}</h2>
       {children}
     </section>
@@ -66,6 +72,13 @@ export function Profile() {
     e.preventDefault();
     save.mutate();
   }
+
+  // The extension's "new version" notice links to #browser-extension: scroll there once loaded.
+  useEffect(() => {
+    if (me && window.location.hash) {
+      document.getElementById(window.location.hash.slice(1))?.scrollIntoView();
+    }
+  }, [me]);
 
   if (!me) return null;
 
@@ -152,6 +165,12 @@ export function Profile() {
       </Section>
       <Section title="API tokens">
         <ApiTokens />
+      </Section>
+      <Section title="Connected apps">
+        <ConnectedApps />
+      </Section>
+      <Section title="Browser extension" id="browser-extension">
+        <BrowserExtension />
       </Section>
     </div>
   );

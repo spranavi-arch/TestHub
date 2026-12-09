@@ -9,7 +9,9 @@ import { useEffect, useMemo } from "react";
 import { api } from "./client";
 import type {
   AdminApiToken,
+  AdminConnection,
   ApiTokenInfo,
+  Connection,
   TokenPolicy,
   ProjectPerson,
   SearchResult,
@@ -123,6 +125,8 @@ export const keys = {
   tokens: ["me", "tokens"] as const,
   tokenPolicy: ["me", "tokens", "policy"] as const,
   adminTokens: ["admin", "tokens"] as const,
+  connections: ["me", "connections"] as const,
+  adminConnections: ["admin", "connections"] as const,
   projectDashboard: (id: string, days: number) =>
     ["projects", id, "dashboard", days] as const,
   matrix: (id: string, params: Record<string, unknown>) =>
@@ -690,6 +694,18 @@ export const useAdminTokens = () =>
   useQuery({
     queryKey: keys.adminTokens,
     queryFn: () => api<AdminApiToken[]>("/admin/tokens"),
+  });
+
+export const useConnections = () =>
+  useQuery({
+    queryKey: keys.connections,
+    queryFn: () => api<Connection[]>("/me/connections"),
+  });
+
+export const useAdminConnections = () =>
+  useQuery({
+    queryKey: keys.adminConnections,
+    queryFn: () => api<AdminConnection[]>("/admin/connections"),
   });
 
 export const useSearch = (q: string) =>

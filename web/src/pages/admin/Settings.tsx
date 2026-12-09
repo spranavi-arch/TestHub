@@ -20,6 +20,7 @@ export function AdminSettings() {
     mcp_enabled: true,
     tokens_read_only: false,
     max_token_days: 365,
+    extension_enabled: true,
   });
   const queryClient = useQueryClient();
   const toast = useToast();
@@ -33,6 +34,7 @@ export function AdminSettings() {
         mcp_enabled: data.mcp_enabled,
         tokens_read_only: data.tokens_read_only,
         max_token_days: data.max_token_days,
+        extension_enabled: data.extension_enabled,
       });
     }
   }, [data]);
@@ -157,6 +159,23 @@ export function AdminSettings() {
               <option value={365}>1 year</option>
             </Select>
           </Field>
+        </fieldset>
+        <fieldset className="space-y-3 border-t border-border pt-4">
+          <legend className="float-left w-full text-sm font-semibold">
+            Browser extension
+          </legend>
+          <p className="clear-left text-xs text-muted">
+            Testers record results and screenshots from a Chrome or Edge side
+            panel. It signs in as each person and appears under Connected apps.
+            The token and Claude settings above don&apos;t affect it.
+          </p>
+          <Toggle
+            id="extension-enabled"
+            checked={policy.extension_enabled}
+            onChange={(v) => setPolicy({ ...policy, extension_enabled: v })}
+            title="Allow the browser extension"
+            text="Off: the extension stops working at once and nobody can sign in to it."
+          />
         </fieldset>
         <div className="flex justify-end">
           <Button type="submit" loading={save.isPending}>

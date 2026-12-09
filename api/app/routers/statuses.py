@@ -143,7 +143,10 @@ async def update_settings(
 ) -> OrgSettings:
     org = await db.get(Organization, user.org_id)
     data = body.model_dump(exclude_unset=True)
-    for key in ("auto_issue_on_failed", "api_tokens_enabled", "mcp_enabled", "tokens_read_only", "max_token_days"):
+    for key in (
+        "auto_issue_on_failed", "api_tokens_enabled", "mcp_enabled", "tokens_read_only", "max_token_days",
+        "extension_enabled",
+    ):
         if key in data and data[key] is None:
             data.pop(key)
     org.settings = {**(org.settings or {}), **data}

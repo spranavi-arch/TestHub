@@ -9,6 +9,7 @@ import signal
 import time
 
 from app.core.jobs import fail_stale_jobs, run_pending_jobs
+from app.core.oauth import expire_oauth
 from app.core.run_report import expire_reports
 from app.core.security import expire_sessions
 
@@ -59,6 +60,11 @@ async def main() -> None:
                     log.info("Deleted %s expired sign-in(s)", ended)
             except Exception:  # noqa: BLE001
                 log.exception("Could not delete expired sign-ins")
+            try:
+                if cleared := await expire_oauth():
+                    log.info("Cleared %s finished app sign-in(s), old connection tokens and unused apps", cleared)
+            except Exception:  # noqa: BLE001
+                log.exception("Could not clear old OAuth data")
         try:
             ran = await run_pending_jobs()
         except Exception:  # noqa: BLE001 - e.g. the database restarting: wait and try again

@@ -191,7 +191,7 @@ export function teamMcpJson() {
   );
 }
 
-function CopyBlock({ label, text }: { label: string; text: string }) {
+export function CopyBlock({ label, text }: { label: string; text: string }) {
   const [copied, setCopied] = useState(false);
   return (
     <div className="rounded-md border border-border bg-surface-2">

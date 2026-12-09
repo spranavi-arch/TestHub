@@ -13,7 +13,15 @@ export default defineConfig({
     strictPort: true,
     // Bind mounts on Windows don't deliver file events reliably; poll instead.
     watch: { usePolling: true, interval: 300 },
+    // Vite's own CORS would answer preflights itself (localhost origins only) and block the browser
+    // extension; leave CORS to the API, which allows exactly TestHub's own extension ID.
+    cors: false,
     // Same-origin API calls: cookies just work, no CORS in the browser.
-    proxy: { "/api": { target: apiTarget } },
+    // OAuth (5B) lives at the site root, where Claude and ChatGPT look for it.
+    proxy: {
+      "/api": { target: apiTarget },
+      "/.well-known": { target: apiTarget },
+      "^/(authorize|token|register|revoke)([?]|$)": { target: apiTarget },
+    },
   },
 });

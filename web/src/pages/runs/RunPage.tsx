@@ -149,6 +149,8 @@ export function RunPage() {
   const canEdit = can(me, projectId, "test_run.edit");
   const canDelete = can(me, projectId, "test_run.delete");
   const needToKnow = !can(me, projectId, "test_case.view");
+  // Rule 4: testers record results only on their own cases; Test Run › Edit on any case.
+  const mayRecord = (c: { assignee_id: string | null }) => canEdit || c.assignee_id === me.user.id;
   const project = me.projects.find((p) => p.id === projectId);
   const open = (id: string | null) =>
     setParams(
@@ -180,7 +182,8 @@ export function RunPage() {
       },
       { replace: true },
     );
-  const allChecked = items.length > 0 && items.every((c) => checked.has(c.id));
+  const pickable = items.filter(mayRecord);
+  const allChecked = pickable.length > 0 && pickable.every((c) => checked.has(c.id));
 
   async function openSelection() {
     const all = await api<{ items: { case_id: string }[] }>(
@@ -409,10 +412,17 @@ export function RunPage() {
                 )}
               </span>
             </div>
-            {needToKnow && (
+            {needToKnow ? (
               <p className="border-b border-border bg-surface-2 px-5 py-2 text-xs text-muted">
                 Showing only the test cases assigned to you.
               </p>
+            ) : (
+              !canEdit &&
+              !run.is_locked && (
+                <p className="border-b border-border bg-surface-2 px-5 py-2 text-xs text-muted">
+                  You can record results on the test cases assigned to you. Others&apos; cases are shown for reference.
+                </p>
+              )
             )}
 
             {checked.size > 0 && !run.is_locked && (
@@ -439,12 +449,12 @@ export function RunPage() {
                         <Checkbox
                           aria-label="Select all shown"
                           checked={allChecked}
-                          disabled={run.is_locked}
+                          disabled={run.is_locked || pickable.length === 0}
                           onChange={() =>
                             setChecked(
                               allChecked
                                 ? new Set()
-                                : new Set(items.map((c) => c.id)),
+                                : new Set(pickable.map((c) => c.id)),
                             )
                           }
                         />
@@ -471,7 +481,8 @@ export function RunPage() {
                         >
                           <Checkbox
                             aria-label={`Select ${c.key}`}
-                            disabled={run.is_locked}
+                            disabled={run.is_locked || !mayRecord(c)}
+                            title={mayRecord(c) ? undefined : `Assigned to ${c.assignee_name ?? "nobody"}: only they or a Lead can record results`}
                             checked={checked.has(c.id)}
                             onChange={() =>
                               setChecked((s) => {

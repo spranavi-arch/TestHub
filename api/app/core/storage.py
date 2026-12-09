@@ -36,7 +36,7 @@ def _ensure_storage_sync() -> None:
     client.set_service_properties(
         cors=[
             CorsRule(
-                allowed_origins=settings.cors_origins,
+                allowed_origins=settings.allowed_origins,
                 allowed_methods=["GET", "HEAD", "PUT", "OPTIONS"],
                 allowed_headers=["*"],
                 exposed_headers=["*"],

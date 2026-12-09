@@ -70,6 +70,8 @@ services:
     ports: ["8000:8000"]
     volumes:
       - ./api:/app
+      # The extension zip and its version.json that TestHub offers (built by `npm run zip`), read-only.
+      - ./web/public/extension:/extension:ro
     depends_on:
       db: { condition: service_healthy }
       azurite: { condition: service_started }

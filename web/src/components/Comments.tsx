@@ -107,8 +107,8 @@ function place(el: HTMLElement, rect: DOMRect | null | undefined) {
   el.style.top = `${rect.bottom + 4}px`;
 }
 
-/** A small rich-text box for comments, with @mentions of project members. */
-function CommentEditor({
+/** A small rich-text box for comments and result comments, with @mentions of project members. */
+export function CommentEditor({
   projectId,
   value,
   onChange,
@@ -120,7 +120,8 @@ function CommentEditor({
   projectId: string;
   value: string;
   onChange: (html: string) => void;
-  onSubmit: () => void;
+  /** Ctrl+Enter. */
+  onSubmit?: () => void;
   placeholder: string;
   autoFocus?: boolean;
   label: string;
@@ -195,6 +196,7 @@ function CommentEditor({
       },
       handleKeyDown: (_view, event) => {
         if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+          if (!submit.current) return false;
           submit.current();
           return true;
         }

@@ -133,6 +133,51 @@ async def test_mentions_notify_members_only(client, proj, make_client):  # noqa:
     assert (await tester.post(f"{API}/me/notifications/read", json={})).status_code == 422
 
 
+async def test_mentions_in_result_comments_notify(client, proj, make_client):  # noqa: F811
+    """5C: @mentions work in result comments too, from the web app or the extension."""
+    pid = proj["pid"]
+    roles = await role_ids(client)
+    tester, dev = make_client(), make_client()
+    tia = await add_user(client, tester, "Tia Tester", [(pid, roles["Tester"])])
+    lee = await add_user(client, dev, "Lee Lead", [(pid, roles["Lead"])])
+    run = await make_run(client, pid)
+    items = await run_cases(client, run["id"])
+    s = {x["system_key"]: x["id"] for x in (await client.get(f"{API}/result-statuses")).json()}
+
+    # One result: a link to that case in the run.
+    await client.post(f"{API}/runs/{run['id']}/assign", json={"run_case_ids": [items[0]["id"]], "assignee_id": tia["user"]["id"]})
+    r = await tester.post(f"{API}/run-cases/{items[0]['id']}/results",
+                          json={"status_id": s["failed"], "comment": f"<p>{mention(lee)} the save button is broken</p>"})
+    assert r.status_code == 201, r.text
+    got = await inbox(dev)
+    assert got["unread"] == 1
+    n = got["items"][0]
+    assert n["kind"] == "mention" and n["actor_name"] == "Tia Tester"
+    assert n["title"] == f"Tia Tester mentioned you on MM-1 Create a task in MM-R{run['number']} {run['name']}"
+    assert "save button is broken" in n["text"]
+    assert n["path"] == f"/projects/{pid}/runs/{run['id']}?case={items[0]['id']}"
+    result = r.json()["results"][0]
+    assert 'data-type="mention"' in result["comment"]
+
+    # Editing keeps the mention without notifying again; adding one notifies the new person.
+    await tester.patch(f"{API}/results/{result['id']}", json={"comment": f"<p>{mention(lee)} {mention(tia)} still broken</p>"})
+    assert (await inbox(dev))["unread"] == 1
+    assert (await inbox(tester))["unread"] == 1  # the assignment only: never yourself
+
+    # Several results at once: one notification, linking to the run.
+    r = await client.post(f"{API}/runs/{run['id']}/results/bulk", json={
+        "run_case_ids": [items[1]["id"], items[2]["id"]], "status_id": s["blocked"], "comment": f"<p>{mention(lee)} blocked</p>"})
+    assert r.status_code == 200, r.text
+    got = await inbox(dev)
+    assert got["unread"] == 2 and got["items"][0]["title"].startswith("Admin A mentioned you on 2 results in MM-R")
+    assert got["items"][0]["path"] == f"/projects/{pid}/runs/{run['id']}"
+
+    await run_pending_jobs()
+    async with httpx.AsyncClient(base_url=MAILPIT) as mail:
+        found = (await mail.get("/api/v1/search", params={"query": f'to:"{lee["user"]["email"]}" subject:"mentioned you"'})).json()
+    assert found["messages_count"] == 2
+
+
 async def test_assignment_notifications_and_email_preferences(client, proj, make_client):  # noqa: F811
     pid = proj["pid"]
     roles = await role_ids(client)

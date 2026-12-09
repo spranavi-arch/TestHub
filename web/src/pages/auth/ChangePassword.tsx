@@ -1,4 +1,4 @@
-import { useNavigate } from "react-router";
+import { useLocation, useNavigate } from "react-router";
 
 import { useMe } from "../../api/hooks";
 import { ChangePasswordForm } from "../../components/ChangePasswordForm";
@@ -9,6 +9,8 @@ import { AuthLayout } from "./AuthLayout";
 export function ChangePassword() {
   const { data: me } = useMe();
   const navigate = useNavigate();
+  // Where the person was going (e.g. an app connection waiting for approval).
+  const from = (useLocation().state as { from?: string } | null)?.from;
   const builtin = me?.user.is_builtin;
   return (
     <AuthLayout
@@ -23,7 +25,9 @@ export function ChangePassword() {
         className="space-y-4"
         submitLabel="Save and continue"
         onDone={() =>
-          navigate(builtin ? "/welcome" : "/projects", { replace: true })
+          navigate(from ?? (builtin ? "/welcome" : "/projects"), {
+            replace: true,
+          })
         }
       />
     </AuthLayout>

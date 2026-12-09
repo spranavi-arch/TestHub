@@ -16,7 +16,7 @@ export function RequireAuth({ children }: { children: ReactNode }) {
 
   if (isPending) return <PageSpinner />;
   if (error instanceof ApiError && error.status === 401) {
-    return <Navigate to="/login" replace state={{ from: location.pathname }} />;
+    return <Navigate to="/login" replace state={{ from: location.pathname + location.search + location.hash }} />;
   }
   if (error || !me) {
     return (
@@ -35,7 +35,13 @@ export function RequireAuth({ children }: { children: ReactNode }) {
     me.user.must_change_password &&
     location.pathname !== "/change-password"
   ) {
-    return <Navigate to="/change-password" replace />;
+    return (
+      <Navigate
+        to="/change-password"
+        replace
+        state={{ from: location.pathname }}
+      />
+    );
   }
   return <>{children}</>;
 }

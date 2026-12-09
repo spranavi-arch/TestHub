@@ -65,6 +65,7 @@ class OrgSettings(BaseModel):
     mcp_enabled: bool = True
     tokens_read_only: bool = False
     max_token_days: TokenDays = 365
+    extension_enabled: bool = True  # the browser extension (5C)
 
 
 class OrgSettingsUpdate(BaseModel):
@@ -74,6 +75,7 @@ class OrgSettingsUpdate(BaseModel):
     mcp_enabled: bool | None = None
     tokens_read_only: bool | None = None
     max_token_days: TokenDays | None = None
+    extension_enabled: bool | None = None
 
 
 # ------------------------------------------------------------------ runs
@@ -150,6 +152,8 @@ class RunCaseOut(BaseModel):
     case_id: uuid.UUID
     key: str
     title: str  # from the version being executed
+    suite_id: uuid.UUID
+    section_id: uuid.UUID
     suite_name: str
     section_name: str
     priority: Priority
@@ -233,5 +237,11 @@ class RunCaseDetail(RunCaseOut):
     results: list[ResultOut]
 
 
+class BulkResultItem(BaseModel):
+    run_case_id: uuid.UUID
+    result_id: uuid.UUID
+
+
 class BulkResultOut(BaseModel):
     count: int
+    results: list[BulkResultItem] = []

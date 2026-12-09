@@ -71,6 +71,33 @@ class Settings(BaseSettings):
     password_reset_ttl_minutes: int = 60
     admin_reset_ttl_hours: int = 24
 
+    # OAuth (5B): Claude and ChatGPT on the web connect as each person. Apps may only register
+    # sign-in return addresses on these hosts, so nobody can set up a look-alike app that sends
+    # TestHub access to their own site. Loopback (localhost, 127.0.0.1) is for Claude Code.
+    oauth_redirect_hosts: list[str] = ["claude.ai", "claude.com", "chatgpt.com", "localhost", "127.0.0.1"]
+    oauth_access_token_minutes: int = 60
+    oauth_request_minutes: int = 10  # time to sign in and approve
+    oauth_code_minutes: int = 5
+    oauth_registrations_per_hour: int = 20  # per client address
+
+    # Browser extension (5C): the IDs of TestHub's own extension builds (fixed by the public key in
+    # extension/manifest.json; a store listing adds its own ID). Exactly these are trusted: their
+    # chrome-extension:// origins may call the API and upload files, and their
+    # https://<id>.chromiumapp.org/ addresses may receive a sign-in.
+    extension_ids: list[str] = ["lkapmgfianiihmcdmjdeilfbppihnmbk"]
+    # Folder holding the extension zip TestHub offers and its version.json (written by
+    # `npm run zip`). The panel compares its own build with it and asks people to update.
+    extension_dir: str = "/extension"
+
+    @property
+    def extension_origins(self) -> list[str]:
+        return [f"chrome-extension://{i}" for i in self.extension_ids]
+
+    @property
+    def allowed_origins(self) -> list[str]:
+        """Origins that may call the API from a browser: the web app's, plus the extension's."""
+        return [*self.cors_origins, *self.extension_origins]
+
 
 @lru_cache
 def get_settings() -> Settings:

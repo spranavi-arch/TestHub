@@ -50,7 +50,9 @@ async def list_tokens(
     db: AsyncSession = Depends(get_db),
 ) -> list[TokenOut]:
     now = datetime.now(UTC)
-    rows = await db.scalars(select(ApiToken).where(ApiToken.user_id == user.id).order_by(ApiToken.created_at.desc()))
+    rows = await db.scalars(select(ApiToken)
+        .where(ApiToken.user_id == user.id, ApiToken.grant_id.is_(None))  # OAuth tokens show as connections
+        .order_by(ApiToken.created_at.desc()))
     return [_out(t, now) for t in rows]
 
 
@@ -85,7 +87,9 @@ async def create_token(
     now = datetime.now(UTC)
     active = [
         t
-        for t in await db.scalars(select(ApiToken).where(ApiToken.user_id == user.id, ApiToken.revoked_at.is_(None)))
+        for t in await db.scalars(select(ApiToken).where(
+                ApiToken.user_id == user.id, ApiToken.revoked_at.is_(None), ApiToken.grant_id.is_(None)
+            ))
         if t.expires_at > now
     ]
     if len(active) >= MAX_ACTIVE_TOKENS:

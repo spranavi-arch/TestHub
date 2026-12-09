@@ -250,7 +250,23 @@ Left out on purpose: signing in, passwords and tokens (they need a browser sessi
 
 Claude Code asks before it uses a tool that changes something, unless you have allowed that tool.
 
-The claude.ai and Claude Desktop connectors need TestHub on a public HTTPS address with OAuth sign-in. That comes in Phase 5.
+### Claude or ChatGPT on the web (OAuth)
+
+On Claude Team/Enterprise and ChatGPT Business/Enterprise, an admin adds TestHub **once, for everyone**. Each person then clicks **Connect**, signs in to TestHub and chooses **Read only** or **Read and write** on a consent page. Claude or ChatGPT then acts as that person, with their role. No token is pasted.
+
+- The connector URL is `https://<TestHub address>/api/mcp`, with sign-in "OAuth" and automatic client registration. Profile › Connected apps › *How to connect* shows the exact address.
+- **Claude:** Organization settings › Connectors › Add custom connector. **ChatGPT:** Workspace settings › Connectors › Create, with authentication "OAuth". The menu names may differ slightly; check them at the first deployment.
+- Both need TestHub on a public HTTPS address (Phase 5F). Only redirect hosts in `OAUTH_REDIRECT_HOSTS` may register: claude.ai, claude.com, chatgpt.com and loopback.
+- Each connection shows in **Profile › Connected apps** and in **Admin › API tokens › Connected apps**, with **Disconnect**. The organisation rules for tokens and Claude apply to connections too.
+- **Data:** confirm with the company that sending test data to Anthropic and OpenAI is allowed before connecting.
+
+Claude Code can use OAuth too, locally:
+
+```
+claude mcp add --transport http testhub-oauth http://localhost:5173/api/mcp
+```
+
+Then run `/mcp` in Claude Code, choose testhub-oauth › Authenticate, and approve in the browser.
 
 ## Phase 3B: manual check (Claude over MCP)
 
@@ -355,10 +371,72 @@ Use devadmin@cloudlex.com and a private window for a person you invite.
    Turn them back afterwards.
 8. **Admin › API tokens** lists everyone's tokens, and **Revoke** stops one at once.
 
+## Phase 5B: manual check (OAuth for Claude and ChatGPT)
+
+1. In Claude Code, add `testhub-oauth` as shown in [Connect Claude](#claude-or-chatgpt-on-the-web-oauth), then run `/mcp` › testhub-oauth › **Authenticate**. The browser opens TestHub. Sign in if asked: you land on **Connect an app on this computer (…) to TestHub**, with your name and organisation.
+2. Leave **Read only** and click **Allow**. Claude Code says it is connected. Asking "list my projects" works, while asking it to create something answers "This token is read-only".
+3. **Profile › Connected apps** shows the connection. **Disconnect** stops it at once: the next Claude request asks you to authenticate again.
+4. Run Authenticate again and click **Deny**: Claude Code reports that access was denied. Opening the same consent link again says **Already answered**.
+5. As devadmin, turn **Allow Claude (MCP)** off in Admin › Settings. A new connection shows "Claude access is turned off…" with only **Back to …**, and existing connections stop. Turn it back on.
+6. **Admin › API tokens › Connected apps** lists everyone's connections. **Disconnect** stops one, and the audit log shows `oauth.disconnected`.
+
+## Phase 5C: manual check (browser extension)
+
+Build it first, if `extension/dist` is missing or old:
+
+```sh
+docker run --rm -v "$PWD:/repo" -w /repo/extension node:22-alpine sh -c "npm install && npm run build && npm run zip -- /repo/web/public/extension"
+```
+
+1. Open **Profile › Browser extension** and download the zip; or skip the download and use `extension/dist`.
+2. Install it:
+   - open `chrome://extensions` (or `edge://extensions`) and turn on **Developer mode**;
+   - click **Load unpacked** and choose the unzipped folder;
+   - pin **TestHub** and click it. The side panel opens.
+3. Click **Sign in**. There is no address to type, because the development build signs in to `localhost:5173`. A TestHub window opens with **Sign in to the TestHub browser extension**. It has no read-only choice. Click **Allow**.
+4. Pick a project and a run. The cases are grouped by suite and section. **Assigned to me**, the status filter and the search work.
+5. **Quick status:** tick a section and one more case, choose **Set result › Blocked**, then **Apply**. All of them turn Blocked.
+6. **Full result:** click a case title. In **Add result**:
+   - choose **Failed**;
+   - type a comment with `@` and pick a colleague from the list;
+   - fill in **Time taken (min)**;
+   - take a screenshot with Win+Shift+S, click the panel and press Ctrl+V; click **Attach** for another file.
+
+   Click **Save result**. The result appears under Results. In TestHub the result has the files, and the colleague gets a bell notification and an email (Mailpit) linking to it. On the web, the result comment box also offers `@`.
+7. **Assign:** tick 2 cases and choose **Assign to… › you**. They show "Me" and appear under **Assigned to me**. Tick one and choose **Nobody** to unassign it. People whose role can't edit runs don't see Assign to….
+8. **New run:** tick one section, then **Create run**. The new run opens.
+9. Lock that run in TestHub. In the panel it shows **This run is locked** and has no checkboxes.
+10. As devadmin, go to Admin › Settings:
+   - turn **Allow Claude (MCP)** off: the extension still works;
+   - turn **Allow the browser extension** off: the panel says it's turned off and offers **Try again** and **Sign out**.
+
+   Turn both back on, then click **Try again**: it works again.
+11. **A tester's view:** add a Tester to the project and assign them 2 cases. Signed in as them, in the extension and on the web run page:
+    - only their 2 cases can be ticked;
+    - others' cases show who has them;
+    - opening someone else's case on the web shows "Only they or a Lead can record results";
+    - there's no New run and no Assign to….
+12. **Profile › Connected apps** lists **TestHub browser extension**. **Disconnect** signs the panel out on its next request.
+13. **Update notice:** change any file in `extension/src` and run the build command above again, but don't reload the extension. Reopen the panel: it shows **A new version of the extension is available**. **Download it** opens Profile › Browser extension. Reload the extension in `chrome://extensions` and the notice is gone.
+
+### Which TestHub the extension signs in to
+
+The address is built into the extension when it is built. The build reads `.env` (a shell variable wins) and uses `TESTHUB_URL` if it is set, otherwise `WEB_URL`, otherwise `http://localhost:5173`. The build prints the address it used: `TestHub extension -> …`.
+
+| Case | What to do |
+|---|---|
+| Production (cloudlex) | After deployment, set the production `WEB_URL` in the production config. The extension follows it automatically, so no separate setting is needed. |
+| Local, against localhost | Nothing. The local `.env` has `WEB_URL=http://localhost:5173`. |
+| Local, against production | Add `TESTHUB_URL=https://<production address>` to `.env`. Delete the line to switch back to localhost. |
+
+After changing it, rebuild the extension and press reload on it in `chrome://extensions`.
+
+See [extension/README.md](extension/README.md) for the permissions and for development.
+
 ## Not built yet
 | Item | Comes in |
 |---|---|
-| Bicep files in `infra/`, backups, OAuth for claude.ai connectors | Phase 5 / when an Azure account exists |
+| One production container, Bicep files in `infra/`, backups | Phase 5D / when an Azure account exists |
 
 ## Future scope
 These were decided against for now (2026-12-04) and may come back later:

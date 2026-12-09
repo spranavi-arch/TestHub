@@ -23,7 +23,7 @@ async def list_all_tokens(_: User = Depends(require_admin), db: AsyncSession = D
         await db.execute(
             select(ApiToken, User)
             .join(User, User.id == ApiToken.user_id)
-            .where(ApiToken.revoked_at.is_(None), ApiToken.expires_at > now)
+            .where(ApiToken.revoked_at.is_(None), ApiToken.expires_at > now, ApiToken.grant_id.is_(None))
             .order_by(User.name, ApiToken.created_at.desc())
         )
     ).all()

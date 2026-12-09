@@ -98,6 +98,8 @@ class ApiToken(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.clock_timestamp(), nullable=False
     )
+    # Set for OAuth access tokens (5B): the connection (Claude, ChatGPT...) the token belongs to.
+    grant_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("oauth_grants.id"))
 
 
 class UserSession(Base):
@@ -130,3 +132,63 @@ class PasswordReset(Base):
     )
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class OAuthClient(Base):
+    """An app that registered itself for OAuth (5B, RFC 7591). Owner connection only."""
+
+    __tablename__ = "oauth_clients"
+
+    client_id: Mapped[str] = mapped_column(String, primary_key=True)
+    client_secret_hash: Mapped[str | None] = mapped_column(String)
+    client_name: Mapped[str | None] = mapped_column(String)
+    redirect_uris: Mapped[list[str]] = mapped_column(JSONB, nullable=False)
+    info: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class OAuthRequest(Base):
+    """One OAuth sign-in: created at /authorize, approved on the consent page, exchanged once
+    at /token. Owner connection only."""
+
+    __tablename__ = "oauth_requests"
+
+    id: Mapped[uuid.UUID] = uuid_pk()
+    client_id: Mapped[str] = mapped_column(String, ForeignKey("oauth_clients.client_id"), nullable=False)
+    redirect_uri: Mapped[str] = mapped_column(String, nullable=False)
+    redirect_explicit: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    code_challenge: Mapped[str] = mapped_column(String, nullable=False)
+    state: Mapped[str | None] = mapped_column(String)
+    scopes: Mapped[str] = mapped_column(String, nullable=False, default="")
+    resource: Mapped[str | None] = mapped_column(String)
+    org_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("organizations.id"))
+    user_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id"))
+    scope: Mapped[str | None] = mapped_column(String)  # read or write, chosen on the consent page
+    code_hash: Mapped[str | None] = mapped_column(String, unique=True)
+    code_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class OAuthGrant(Base):
+    """A connection: an app (Claude, ChatGPT...) acting as one person (5B)."""
+
+    __tablename__ = "oauth_grants"
+
+    id: Mapped[uuid.UUID] = uuid_pk()
+    org_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("organizations.id"), nullable=False)
+    user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=False)
+    client_id: Mapped[str] = mapped_column(String, ForeignKey("oauth_clients.client_id"), nullable=False)
+    app_name: Mapped[str] = mapped_column(String, nullable=False)
+    app_host: Mapped[str] = mapped_column(String, nullable=False)
+    # "mcp" (Claude, ChatGPT, Claude Code) or "extension" (TestHub's browser extension, 5C)
+    kind: Mapped[str] = mapped_column(String, nullable=False, server_default="mcp", default="mcp")
+    scope: Mapped[str] = mapped_column(String, nullable=False)
+    resource: Mapped[str | None] = mapped_column(String)
+    refresh_hash: Mapped[str | None] = mapped_column(String, unique=True)
+    prev_refresh_hash: Mapped[str | None] = mapped_column(String)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

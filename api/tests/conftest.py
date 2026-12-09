@@ -66,7 +66,7 @@ async def _storage():
 async def _clean(owner_engine):
     """Every test starts with empty tables (sign-ins go too: sessions cascade from users)."""
     async with owner_engine.begin() as conn:
-        await conn.execute(text("TRUNCATE organizations, login_throttle CASCADE"))
+        await conn.execute(text("TRUNCATE organizations, login_throttle, oauth_clients CASCADE"))
     yield
 
 

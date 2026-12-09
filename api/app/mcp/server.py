@@ -53,7 +53,10 @@ class McpEndpoint:
     async def __call__(self, scope, receive, send) -> None:
         headers = dict(scope.get("headers") or [])
         auth = headers.get(b"authorization", b"").decode("latin-1")
-        challenge = [(b"www-authenticate", b"Bearer")]
+        # Tells OAuth clients (Claude and ChatGPT on the web, 5B) where to sign in.
+        from app.core.oauth import resource_metadata_url
+
+        challenge = [(b"www-authenticate", f'Bearer resource_metadata="{resource_metadata_url()}"'.encode())]
         if not auth.lower().startswith("bearer "):
             for msg in _plain(401, "Send a TestHub API token: Authorization: Bearer <token>", challenge):
                 await send(msg)
@@ -62,11 +65,21 @@ class McpEndpoint:
             await Api(auth).get("/me")
         except ToolError as e:
             text = str(e)
+            if MCP_OFF in text:  # an OAuth connection while Claude access is off
+                for msg in _plain(403, MCP_OFF):
+                    await send(msg)
+                return
             code = 429 if text.startswith("Too many") else 401
             for msg in _plain(code, text if code == 429 else "This API token isn't valid (revoked, expired or mistyped)", challenge):
                 await send(msg)
             return
         found = await lookup_token(auth.split(" ", 1)[1].strip())
+        if found is not None and found[3] == "extension":
+            # The browser extension's sign-in (5C) is for recording results, not for Claude: it
+            # isn't covered by the organisation's Claude switch, so it can't be used here.
+            for msg in _plain(403, "This sign-in belongs to the TestHub browser extension. Connect Claude separately."):
+                await send(msg)
+            return
         if found is not None and not found[1]["mcp_enabled"]:
             for msg in _plain(403, MCP_OFF):
                 await send(msg)

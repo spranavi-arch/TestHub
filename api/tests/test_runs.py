@@ -111,7 +111,7 @@ async def test_deadline_cannot_be_in_the_past(client, proj, owner_engine):
 async def test_filter_and_manual_selection_with_preview(client, proj):
     sel = {"mode": "filter", "filter": {"suite_ids": [proj["tasks"]["id"]], "priorities": ["high"]}}
     r = await client.post(f"{API}/projects/{proj['pid']}/runs/preview", json=sel)
-    assert r.json() == {"count": 1}
+    assert r.json()["count"] == 1
     run = await make_run(client, proj["pid"], selection=sel)
     assert run["selection_mode"] == "filter" and run["total"] == 1
     manual = await make_run(client, proj["pid"], selection={"mode": "manual", "case_ids": [proj["cases"][2]["id"], proj["cases"][0]["id"]]})
@@ -186,7 +186,12 @@ async def test_results_set_status_and_percent_complete(client, proj):
 
     # Bulk result, then filters.
     r = await client.post(f"{API}/runs/{run['id']}/results/bulk", json={"run_case_ids": [b["id"], c["id"]], "status_id": s["blocked"]["id"]})
-    assert r.json() == {"count": 2}
+    assert r.json()["count"] == 2
+    # Each new result's id comes back, so files can be attached to it (browser extension, 5C).
+    assert {x["run_case_id"] for x in r.json()["results"]} == {b["id"], c["id"]}
+    for x in r.json()["results"]:
+        detail = (await client.get(f"{API}/run-cases/{x['run_case_id']}")).json()
+        assert detail["results"][0]["id"] == x["result_id"]
     assert len(await run_cases(client, run["id"], status_id=s["blocked"]["id"])) == 2
     assert (await client.get(f"{API}/runs/{run['id']}")).json()["percent_complete"] == 100
 
@@ -216,7 +221,7 @@ async def test_assign_and_mine_filter(client, make_client, proj):
     items = await run_cases(client, run["id"])
     assert {i["assignee_name"] for i in items} == {"Tess Tester"}
     r = await client.post(f"{API}/runs/{run['id']}/assign", json={"run_case_ids": [items[0]["id"]], "assignee_id": None})
-    assert r.json() == {"count": 1}
+    assert r.json()["count"] == 1
     assert len(await run_cases(tester, run["id"], mine="true")) == 2
     assert len(await run_cases(client, run["id"], assignee_id="none")) == 1
     outsider = make_client()
@@ -233,6 +238,7 @@ async def test_rule3_only_the_author_edits_a_result(client, make_client, proj):
     await add_user(client, tester, "Tess Tester", [(proj["pid"], roles["Tester"])])
     run = await make_run(client, proj["pid"])
     rc = (await run_cases(client, run["id"]))[0]
+    await client.post(f"{API}/runs/{run['id']}/assign", json={"run_case_ids": [rc["id"]], "assignee_id": await me_id(tester)})
     result = (await add_result(tester, rc["id"], s["failed"]["id"])).json()["results"][0]
     # The admin sees it but can't change or delete it.
     detail = (await client.get(f"{API}/run-cases/{rc['id']}")).json()
@@ -248,15 +254,40 @@ async def test_rule3_only_the_author_edits_a_result(client, make_client, proj):
     assert [f["filename"] for f in detail["results"][0]["files"]] == ["log.txt"]
 
 
-async def test_rule4_test_run_view_is_enough_to_add_results(client, make_client, proj):
+async def test_rule4_testers_record_results_only_on_their_own_cases(client, make_client, proj):
     s = await statuses(client)
-    r = await client.post(f"{API}/admin/roles", json={"name": "Runner", "permissions": ["project.view", "test_case.view", "test_run.view"]})
-    runner = make_client()
-    await add_user(client, runner, "Rhea Runner", [(proj["pid"], r.json()["id"])])
+    roles = await role_ids(client)
+    tess, theo, lead = make_client(), make_client(), make_client()
+    await add_user(client, tess, "Tess Tester", [(proj["pid"], roles["Tester"])])
+    await add_user(client, theo, "Theo Tester", [(proj["pid"], roles["Tester"])])
+    await add_user(client, lead, "Lena Lead", [(proj["pid"], roles["Lead"])])
     run = await make_run(client, proj["pid"])
-    rc = (await run_cases(runner, run["id"]))[0]
-    assert (await add_result(runner, rc["id"], s["passed"]["id"])).status_code == 201
-    assert (await runner.post(f"{API}/runs/{run['id']}/results/bulk", json={"run_case_ids": [rc["id"]], "status_id": s["failed"]["id"]})).status_code == 200
+    items = await run_cases(client, run["id"])
+    mine, theirs, nobodys = items[0], items[1], items[2]
+    await client.post(f"{API}/runs/{run['id']}/assign", json={"run_case_ids": [mine["id"]], "assignee_id": await me_id(tess)})
+    await client.post(f"{API}/runs/{run['id']}/assign", json={"run_case_ids": [theirs["id"]], "assignee_id": await me_id(theo)})
+
+    # Tess sees the whole run, with who has what...
+    seen = {i["id"]: i for i in await run_cases(tess, run["id"])}
+    assert len(seen) == len(items) and seen[theirs["id"]]["assignee_name"] == "Theo Tester"
+    assert (await tess.get(f"{API}/run-cases/{theirs['id']}")).status_code == 200
+    # ...records on her own case, one at a time or in bulk...
+    assert (await add_result(tess, mine["id"], s["passed"]["id"])).status_code == 201
+    bulk = {"run_case_ids": [mine["id"]], "status_id": s["failed"]["id"]}
+    assert (await tess.post(f"{API}/runs/{run['id']}/results/bulk", json=bulk)).status_code == 200
+    # ...but not on Theo's or an unassigned one, alone or mixed into a bulk save.
+    for other in (theirs, nobodys):
+        r = await add_result(tess, other["id"], s["passed"]["id"])
+        assert r.status_code == 403 and "assigned to you" in r.json()["detail"]
+    bulk = {"run_case_ids": [mine["id"], theirs["id"]], "status_id": s["failed"]["id"]}
+    assert (await tess.post(f"{API}/runs/{run['id']}/results/bulk", json=bulk)).status_code == 403
+    assert [r["status_id"] for r in (await tess.get(f"{API}/run-cases/{theirs['id']}")).json()["results"]] == []
+    # A Lead (Test Run › Edit) and an admin record on anyone's case, and on unassigned ones.
+    assert (await add_result(lead, theirs["id"], s["blocked"]["id"])).status_code == 201
+    assert (await add_result(client, nobodys["id"], s["passed"]["id"])).status_code == 201
+
+    # Testers don't manage the run.
+    runner, rc = tess, mine
     # ...but not to manage the run.
     assert (await runner.post(f"{API}/projects/{proj['pid']}/runs", json={"name": "Mine"})).status_code == 403
     assert (await runner.post(f"{API}/runs/{run['id']}/lock")).status_code == 403
@@ -371,7 +402,8 @@ RUN_ROUTES = [
     ("GET", "/runs/{run}/cases", None, (200, 200, 200, 404)),
     ("GET", "/run-cases/{rc}", None, (200, 200, 200, 404)),
     ("GET", "/projects/{pid}/assignees", None, (200, 200, 200, 404)),
-    ("POST", "/run-cases/{rc}/results", {"status_id": "{passed}"}, (201, 201, 201, 404)),
+    # Rule 4: the case is unassigned, so a Tester may not record on it (a Lead or admin may).
+    ("POST", "/run-cases/{rc}/results", {"status_id": "{passed}"}, (201, 201, 403, 404)),
     ("POST", "/projects/{pid}/runs", {"name": "New"}, (201, 201, 403, 404)),
     ("POST", "/projects/{pid}/runs/preview", {"mode": "all"}, (200, 200, 403, 404)),
     ("PATCH", "/runs/{run}", {"name": "Renamed"}, (200, 200, 403, 404)),

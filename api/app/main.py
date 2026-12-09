@@ -13,6 +13,7 @@ from app.core.storage import ensure_storage
 from app.db import system_engine
 from app.mcp.server import endpoint as mcp_endpoint
 from app.core.bootstrap import ensure_fixed_orgs
+from app.core.oauth import OAUTH_PATHS, oauth_routes
 from app.routers import (
     admin_data,
     admin_tokens,
@@ -21,11 +22,13 @@ from app.routers import (
     cases,
     comments,
     dashboard,
+    extension,
     fields,
     imports,
     invites,
     issues,
     notifications,
+    oauth,
     onboarding,
     overview,
     plans,
@@ -93,7 +96,7 @@ app = FastAPI(
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=settings.cors_origins,
+    allow_origins=settings.allowed_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -106,9 +109,10 @@ _UNSAFE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 async def reject_foreign_origins(request: Request, call_next):
     """CSRF guard: a browser always sends Origin on state-changing requests.
     Together with SameSite=Lax cookies this blocks cross-site form posts."""
-    if request.method in _UNSAFE_METHODS:
+    # The OAuth endpoints use no cookies, and apps call them from their own servers (5B).
+    if request.method in _UNSAFE_METHODS and request.url.path not in OAUTH_PATHS:
         origin = request.headers.get("origin")
-        if origin and origin not in settings.cors_origins:
+        if origin and origin not in settings.allowed_origins:
             return JSONResponse({"detail": "Cross-origin request blocked"}, status_code=403)
     return await call_next(request)
 
@@ -168,13 +172,17 @@ api.include_router(admin_data.router)
 api.include_router(project_dashboard.router)
 api.include_router(tokens.router)
 api.include_router(admin_tokens.router)
+api.include_router(oauth.router)
 api.include_router(search.router)
 api.include_router(overview.router)
 api.include_router(reports.router)
+api.include_router(extension.router)
 api.add_api_route("/health", health, methods=["GET"], tags=["health"])
 app.include_router(api)
 # MCP server for Claude (streamable HTTP; needs an API token). See README "Connect Claude".
 app.router.routes.append(Route("/api/mcp", mcp_endpoint))
+# OAuth for Claude and ChatGPT on the web (5B): discovery, /authorize, /token, /register, /revoke.
+app.router.routes.extend(oauth_routes())
 
 
 def custom_openapi() -> dict:

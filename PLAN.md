@@ -179,7 +179,7 @@ These nine rules are easy to miss and change how the product feels. Each needs a
 1. **Filter selection is a snapshot.** A run built from a filter does not pick up cases added later. A user must reopen the run and re-save "Change Selection".
 2. **Cases with results stay in the run.** A case cannot be removed from a run while it has results there. Delete its results first.
 3. **Only the author edits a result.** Not even administrators can change or delete someone else's result.
-4. **Test Run > View lets a user add results.** Viewing a run implies participating in it.
+4. **Testers record results only on cases assigned to them** (changed 2026-12-08; it was "Test Run > View lets a user add results"). With Test Run > View a tester sees the whole run, including who each case is assigned to, but records results only on their own cases. Test Run > Edit (Leads and admins) records on any case, including unassigned ones. Testers don't create runs or assign cases. The API enforces this, so the web app, the extension and Claude all follow it.
 5. **Dashboard > View exposes others' time.** It also lets the user see time logged by other people.
 6. **Need-to-know testers.** A role without Test Case > View sees only the cases assigned to them in runs. This is the external-consultant mode.
 7. **% complete uses the final flag, not the status name.** Custom statuses inherit final or non-final from their slot.
@@ -319,7 +319,7 @@ The plan has **six phases** (re-planned 2026-12-04, see below). Each phase ends 
 | 2. Depth | **Done** (2026-12-03 to 2026-12-04), in four slices: 2A fields and data (worker, custom fields, field sets, case types, CSV export, full import wizard; **done**, commit 13e1f13), 2B plans, issues and requirements (plans with their own Test Plans sidebar item, slim issues with auto-create setting, requirements, case References; **done**), 2C collaboration and housekeeping (comments with @mentions, notifications in-app and by email with per-kind email settings, version compare, recycle bin restore and purge, audit log with CSV export, activity filters; **done**), 2D dashboards (project Dashboard with tiles, charts with table views and an execution matrix; richer run dashboard, Details tab and section filter; **done**). |
 | 3. API tokens and MCP | **Built, awaiting review** (2026-12-04), in two slices: 3A API tokens (Profile › API tokens, read-only or read-and-write, 30/90/365-day expiry, revoke, last used, 600 requests a minute, API docs at /api/docs with Authorize; **built**), 3B MCP server at /api/mcp (official Python MCP SDK 2.3, stateless streamable HTTP, 14 read and 7 write tools that call the REST API as the token's owner, no delete tools; **built**). Gate D passed in real Claude Code on 2026-12-04: it named the right two failures in the last run, created a Billing run assigned to Tess, and a Tester's token was refused the run. |
 | 4. Claude parity, reports and product gaps | **In progress** (started 2026-12-04), in five slices: 4A Claude parity (**done 2026-12-04**, with the Automated and User story case fields), 4B global search and Connect Claude (**done 2026-12-04**), 4C overview, automation and CSV export (**done 2026-12-04**), 4D PDF run report and fewer Claude tools (**done 2026-12-04**), 4E issues and custom statuses (**done 2026-12-04**). |
-| 5. Go live | 5A done 2026-12-07. Re-planned 2026-12-07 in five slices: 5A ready for the internet, 5B production setup, 5C automatic tests and releases, 5D first deployment, 5E Claude Desktop and claude.ai. |
+| 5. Go live | 5A done 2026-12-07, 5B (OAuth) done 2026-12-08, 5C (browser extension) done 2026-12-09 (hand-tested with 5B). 5D production setup planned 2026-12-09. Re-planned 2026-12-08: 5A ready for the internet, 5B OAuth for Claude and ChatGPT on the web, 5C browser extension, 5D production setup (one container), 5E automatic tests and releases, 5F first deployment. |
 
 **How Phase 0 differs from the steps below:**
 - It runs locally in Docker, because there is no Azure account yet: Postgres, Azurite (blob storage) and Mailpit (email). Redis was used for sessions until 2026-12-07, when it was removed. Moving to Azure means changing `.env` values only; see README.
@@ -450,29 +450,85 @@ The plan has **six phases** (re-planned 2026-12-04, see below). Each phase ends 
 5. **Security headers** on every API response (nosniff, no framing, referrer and permissions policies, a strict CSP except `/api/docs`, HSTS when cookies are secure). Outside `local`, the API refuses to start if cookies aren't secure, sign-up is on, or `WEB_URL` isn't https. The web app's own CSP goes in the 5B web server config.
 6. **Admin controls for API tokens:** Admin › API tokens lists everyone's tokens, with revoke. Admin › Settings can turn tokens off, turn Claude (MCP) off, allow read-only tokens only, and set a maximum lifetime of 30, 90 or 365 days. Tokens of deactivated people no longer work. Nothing logs passwords, cookies or the Authorization header.
 
-**5B Production setup** (about 1 week; files written locally, nothing created in Azure without the owner's OK):
-1. **Production images:** the web app built into static files and served by a small web server, which also forwards `/api` to the API; the API image without auto-reload.
-2. **Database migrations** run once per release as a separate step, not each time an API copy starts.
-3. **Bicep files in `infra/`:** container registry; a Container Apps environment with three apps (web and API with public HTTPS, the worker with no address and always one copy running); PostgreSQL Flexible Server with automatic backups; Blob Storage (browser uploads through short-lived links); Key Vault for secrets, read by the apps through a managed identity; Log Analytics with alerts.
-4. **Email:** SendGrid over SMTP, with a TestHub-only API key (Mail Send only), a verified company sender, and click and open tracking off.
-5. **Custom domain** (for example `testhub.yourcompany.com`) with a free Azure-managed HTTPS certificate.
-6. **Optional, decided later:** a web application firewall (Azure Front Door, about $35+ a month).
+**Decided 2026-12-08:** about 20 people use TestHub, so production is **one container** (web, API and worker together), a PostgreSQL **B1ms** server (about $15 a month) and **no staging**. The company uses **Claude Team/Enterprise and ChatGPT Business/Enterprise**. Their workspace connectors need OAuth so that each person acts as themselves, so OAuth moved ahead of the production setup. The slices were re-planned: 5B OAuth, 5C browser extension, 5D production setup, 5E automatic tests and releases, 5F first deployment.
 
-**5C Automatic tests and releases** (2–3 days):
-1. GitHub Actions runs the API tests and the web type-check and build on every push.
-2. A release workflow builds the images, runs migrations, then deploys a new revision, after a manual approval. GitHub signs in to Azure without a stored password (OIDC). A bad release is rolled back by switching to the previous revision.
+**5B OAuth for Claude and ChatGPT on the web: done 2026-12-08** (built and tested locally; 13 new API tests, browser check 26/26):
+1. **TestHub is its own OAuth 2.1 server**, built on the MCP library's `mcp.server.auth`:
+   - discovery: `/.well-known/oauth-authorization-server` and `/.well-known/oauth-protected-resource/api/mcp`; a 401 from `/api/mcp` points there;
+   - endpoints: `/register` (dynamic registration), `/authorize`, `/token`, `/revoke`;
+   - PKCE S256 is required; public clients are allowed;
+   - every secret, code and refresh token is stored hashed.
+2. **Redirect allow-list** `OAUTH_REDIRECT_HOSTS`: claude.ai, claude.com, chatgpt.com, plus loopback (Claude Code). A phishing site can't register itself. The app's name on the consent page comes from the verified redirect host, never only from the name the client gave.
+3. **Consent page** `/oauth/consent/:id`:
+   - it sits behind the normal sign-in, including the forced password change, and returns there afterwards;
+   - it shows who, which organisation, and **Read only** (the default) or **Read and write**;
+   - Allow or Deny, plus "Not you?";
+   - answered, expired and unknown requests are explained, and so are organisations with tokens or Claude turned off.
+4. **Tokens:**
+   - the access token is an ordinary `thp_` API token linked to the connection, valid 1 hour, so every 5A rule applies (scope, rate limit, deactivated people, tokens off, Claude off, read-only);
+   - the refresh token (`thr_`) changes on every use, and reusing an old one ends the connection;
+   - the organisation's longest token lifetime caps a connection.
+5. **Connected apps** in Profile and in Admin › API tokens, with **Disconnect**, which stops its tokens at once and is audited (`oauth.connected` / `oauth.disconnected`). OAuth tokens don't appear in the token lists.
+6. **Limits and clean-up:** `/register` allows 20 an hour per address and `/token` 600. The worker removes old requests, ended tokens, and clients unused for 30 days.
+7. **For 5D:** the container must serve `/.well-known/*`, `/authorize`, `/token`, `/register` and `/revoke` before the web app's fallback route. ChatGPT's exact callback host is checked at the first deployment.
+8. **Before connecting claude.ai or ChatGPT:** the company should confirm that sending test data to Anthropic and OpenAI is allowed.
 
-**5D First deployment and go-live checks** (about 1 week):
-1. Deploy; create the fixed organisation and admin; invite the team.
-2. A backup restore drill, a load test (100k cases, 1M results), and a security review that includes trying to break the sign-in.
+**5C Browser extension for Chrome and Edge** (built 2026-12-08, hand-tested and done 2026-12-09; 7 new API tests, 414 in all; browser checks 27/27 and 7/7 for the update notice):
+1. A **side panel** next to the app under test. The person picks a project and then a current run (or **creates a run** from suites, sections or cases), browses its suites and sections, selects cases and sets a **status** with a comment.
+2. **Evidence:** the tester takes screenshots however they like and **pastes** them (Ctrl+V) or **attaches** files. Saving creates one result per selected case, each with the files attached. (The Tab and Screen capture buttons were built, then dropped on 2026-12-08 at the user's request. That also removed the `activeTab` and `<all_urls>` permissions.)
+3. **Sign-in** with the 5B OAuth:
+   - the extension's fixed ID is trusted through `EXTENSION_IDS`, which covers its `chrome-extension://` origin and its `chromiumapp.org` redirect, for that exact ID only;
+   - its connections are governed by a new "Browser extension" organisation setting, not by the Claude switch.
+4. **API changes:** bulk results return the result ids, and run cases include suite and section ids.
+5. **Works like the web run page** (changed 2026-12-08 at the user's request): clicking a case opens it with **Add result** (status, comment, time taken, pasted or attached screenshots), then the steps and earlier results; ticking cases offers **Set result** for all of them. **@mentions in result comments** (web and extension) notify by bell and email with a link to the result.
+6. **Assign to…** (added 2026-12-08): people whose role can edit runs can assign the selected cases to someone, or to nobody, using the existing `POST /runs/{id}/assign`. Each case shows its assignee.
+7. **Install:** a zip downloaded from TestHub ("Load unpacked"). The Chrome Web Store (unlisted) or Edge Add-ons can come later.
+   - **Update notice** (added 2026-12-08 at the user's request: whenever the extension's code changes, people are told to download it again). An unpacked extension never updates itself. Each build gets a fingerprint of its code and address (`scripts/build-id.mjs`); `npm run zip` writes it to `version.json` beside the zip; `GET /api/v1/extension/latest` (public, reads `EXTENSION_DIR`) reports it. The panel checks on opening and hourly, and when the builds differ shows "A new version of the extension is available" with a link to Profile › Browser extension (signing in keeps the link's `#section` and `?query`). Server-only changes never need a new download.
+8. **As built:**
+   - the code is in `extension/` (Manifest V3, React, Vite, Tailwind), with fixed ID `lkapmgfianiihmcdmjdeilfbppihnmbk`;
+   - the zip is built into `web/public/extension/` (git-ignored) and offered in Profile › Browser extension;
+   - migration `0013_extension` adds `oauth_grants.kind` (`mcp` | `extension`);
+   - the extension's sign-in is refused at `/api/mcp`;
+   - the "Browser extension" switch is in Admin › Settings. Turning it off stops the panel with a clear message, and it works again when turned back on.
+   - The browser check uses the real, unchanged build, so CORS applies as it does for a person. The dev server leaves CORS to the API (`cors: false` in `web/vite.config.ts`).
+9. **For 5D:** the production image serves `/extension/testhub-extension.zip`. The release builds the zip with the production address, because the address is built in (decided 2026-12-08: testers never type it). The build takes it from `.env` or the shell: `TESTHUB_URL`, else `WEB_URL`, else localhost; so production's `WEB_URL` is enough, and a developer can point a local build at production with `TESTHUB_URL` (decided 2026-12-08). Set `EXTENSION_DIR` to the folder in the image holding the zip and `version.json` (locally `web/public/extension`, mounted read-only at `/extension`).
+
+**5D Production setup** (planned 2026-12-09; about 1 week; files written and checked locally, nothing created in Azure without the owner's OK):
+1. **Shape:** one Container App with two containers from one image: `web` (API, OAuth, MCP, the built web app and the extension zip) and `worker`. A Container Apps Job `migrate` runs `ensure-db-role` and the migrations once per release.
+2. **Scale to zero, at most 1 replica** (decided 2026-12-09): the app sleeps after 5 idle minutes. The first request after that waits for a cold start (about 10–20 s). An optional office-hours warm-up is a parameter, off by default.
+   - While a job runs, the worker pings the app every 60 s so it doesn't sleep mid-job.
+   - **A stuck job can't keep it awake** (the user's concern): each job kind has a time limit (email 2 min, PDF 10, purge 30, import 60). A job at its limit is failed, the pings stop, and the admins get an alert.
+   - A heartbeat every 60 s (`jobs.heartbeat_at`, migration 0014) replaces the 1-hour stale rule: a running job with no heartbeat for 5 minutes is marked failed.
+3. **Production image `Dockerfile.prod`:** builds the web app and the extension (with the production address), then a slim Python runtime as a non-root user; uvicorn with proxy headers, no migrations, no reload. The API serves the web app (`web_static.py`), with long caching for assets, no caching for `index.html`, and its own header policy for pages.
+4. **Bicep in `infra/`:**
+   - a container registry (Basic);
+   - the Container App and the migrate job;
+   - PostgreSQL Flexible Server B1ms on a **private network** (no public address), 7-day backups;
+   - Blob Storage with **account keys turned off** (the app signs links with a user delegation key through its managed identity);
+   - Key Vault for every secret, read through one managed identity;
+   - Log Analytics (capped) and email alerts.
+
+   The region is a parameter.
+5. **Email:** SendGrid through the other project's existing account (no extra cost), with a TestHub-only Mail Send key in Key Vault.
+6. **Custom domain** (for example `testhub.cloudlex.com`) with a free managed certificate.
+7. **Optional, decided later:** a web application firewall (Azure Front Door, about $35+ a month).
+8. **Rough cost:** about $30–50 a month (the database is most of it; the app costs little while it sleeps).
+
+**5E Automatic tests and releases in Azure DevOps** (2–3 days; changed 2026-12-09: the code moves from GitHub to Azure DevOps before deployment):
+1. Move the repository, with its history, to Azure Repos.
+2. An Azure Pipelines build runs the API tests and the web type-check and builds on every push and pull request.
+3. A release pipeline builds the image (`az acr build`), runs the migrate job, then deploys a new revision, after a manual approval on an Azure DevOps environment. It signs in to Azure through a service connection with workload identity federation (no stored secret). A bad release is rolled back by switching to the previous revision.
+
+**5F First deployment and go-live checks** (about 1 week):
+1. Deploy; the fixed organisations and admins are created at start-up; invite the team.
+2. A backup restore drill, a load test (100k cases, 1M results), and a security review that includes trying to break the sign-in and OAuth.
 3. Alerts for downtime and errors, sent to the admins.
 4. Claude Code: only the URL changes, in Connect Claude and the team `.mcp.json`.
-
-**5E Claude Desktop and claude.ai** (about 1 week, after 5D, only if people want it): OAuth for the MCP server, using the MCP library's built-in OAuth support. People add TestHub as a custom connector, sign in, and approve read-only or read-and-write access on a consent page. These connections appear in Profile › API tokens and can be revoked there. An organisation setting turns connectors off.
+5. Add the TestHub connector in Claude and ChatGPT workspace settings, then check that a person connects, records a result, and disconnects.
 
 **Later, only if wanted:** Microsoft sign-in (company accounts) or two-step verification; a staging environment.
 
-**Gate F:** TestHub runs on Azure behind its own domain, the team signs in and gets real email, backups restore, and (if 5E is built) the claude.ai connector works.
+**Gate F:** TestHub runs on Azure behind its own domain, the team signs in and gets real email, backups restore, the claude.ai and ChatGPT connectors work as each person, and the browser extension records results with screenshots.
 
 **Later, only if needed:** client portal, timesheets, multilingual UI, Microsoft SSO, billing, import from TestRail or Tuskr, and the dropped integrations.
 

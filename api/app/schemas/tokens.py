@@ -38,6 +38,7 @@ class TokenPolicy(BaseModel):
     mcp_enabled: bool
     tokens_read_only: bool
     max_token_days: Literal[30, 90, 365]
+    extension_enabled: bool = True  # the browser extension (5C)
 
 
 class AdminTokenOut(TokenOut):
