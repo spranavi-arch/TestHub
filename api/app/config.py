@@ -1,5 +1,8 @@
 from functools import lru_cache
 
+from urllib.parse import quote
+
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # Azurite's documented, public development key. Never used outside local emulation.
@@ -27,6 +30,18 @@ class Settings(BaseSettings):
     app_db_role: str = "testhub_app"
     # Tests use NullPool so connections never outlive an event loop.
     db_disable_pool: bool = False
+    # Connections per pool (each process has two: app and owner role). Production sets these low:
+    # B1ms allows 35 connections in all, shared by up to 3 replicas (infra/modules/app.bicep).
+    db_pool_size: int = 10
+    db_max_overflow: int = 10
+    # Deployed (5D): the two URLs are built from these parts, so passwords come from Key Vault as
+    # separate secrets and no URL with a password in it is stored anywhere.
+    db_host: str | None = None
+    db_name: str = "testhub"
+    db_owner_user: str = "testhub"
+    db_owner_password: str | None = None
+    app_db_password: str | None = None
+    db_ssl: str = "require"  # Azure requires TLS; the local production check sets "disable"
 
     web_url: str = "http://localhost:5173"
     cors_origins: list[str] = ["http://localhost:5173"]
@@ -39,6 +54,9 @@ class Settings(BaseSettings):
     storage_connection_string: str = AZURITE_CONNECTION_STRING
     storage_container: str = "attachments"
     blob_public_endpoint: str = "http://localhost:10000/devstoreaccount1"
+    # Deployed (5D): the storage account's blob address. When set, TestHub signs in to storage
+    # with its managed identity and signs links with a user delegation key; account keys are off.
+    storage_account_url: str | None = None
     sas_ttl_minutes: int = 15
     max_attachment_bytes: int = 25 * 1024 * 1024
 
@@ -88,6 +106,27 @@ class Settings(BaseSettings):
     # Folder holding the extension zip TestHub offers and its version.json (written by
     # `npm run zip`). The panel compares its own build with it and asks people to update.
     extension_dir: str = "/extension"
+
+    # Production image (5D): the built web app, served by the API. Unset locally (Vite serves it).
+    static_dir: str | None = None
+    # Scale to zero (5D): while a job runs, the worker requests this address every minute so the
+    # platform doesn't stop the app mid-job. Unset locally.
+    keep_awake_url: str | None = None
+
+    @model_validator(mode="after")
+    def _database_urls_from_parts(self) -> "Settings":
+        if self.db_host:
+            ssl = f"?ssl={self.db_ssl}" if self.db_ssl and self.db_ssl != "disable" else ""
+
+            def url(user: str, password: str | None) -> str:
+                return (
+                    f"postgresql+asyncpg://{quote(user, safe='')}:{quote(password or '', safe='')}"
+                    f"@{self.db_host}:5432/{self.db_name}{ssl}"
+                )
+
+            self.database_url_owner = url(self.db_owner_user, self.db_owner_password)
+            self.database_url_app = url(self.app_db_role, self.app_db_password)
+        return self
 
     @property
     def extension_origins(self) -> list[str]:

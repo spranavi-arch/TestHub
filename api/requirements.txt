@@ -7,9 +7,11 @@ pydantic[email]>=2.9
 pydantic-settings>=2.6
 argon2-cffi>=23.1
 azure-storage-blob>=12.24
+azure-identity>=1.19
 aiosmtplib>=3.0
 nh3>=0.2.18
 python-multipart>=0.0.18
 mcp==2.3.0
+httpx>=0.28  # the MCP tools call TestHub's own API with it
 weasyprint>=63,<70
 jinja2>=3.1

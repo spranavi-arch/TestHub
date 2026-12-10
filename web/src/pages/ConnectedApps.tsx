@@ -189,10 +189,7 @@ export function BrowserExtension() {
         <li>
           Click the TestHub icon in the toolbar (pin it from the puzzle-piece
           menu to keep it handy) and choose{" "}
-          <span className="font-medium">Sign in</span>. It already knows this
-          TestHub (
-          <code className="font-mono text-xs">{window.location.origin}</code>
-          ), so there is nothing to type.
+          <span className="font-medium">Sign in</span>.
         </li>
       </ol>
       <p className="text-muted">

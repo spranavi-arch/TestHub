@@ -1,0 +1,86 @@
+# The production image, run on this machine next to the development stack (5D check). It uses
+# the local Postgres (its own database, testhub_prodcheck), Azurite and Mailpit, and serves on
+# http://localhost:8080. Nothing here starts unless you ask for the profile:
+#
+#   docker compose -f docker-compose.yml -f docker-compose.prodcheck.yml --profile prodcheck up -d --build
+#   docker compose -f docker-compose.yml -f docker-compose.prodcheck.yml --profile prodcheck down
+#
+# What differs from Azure: plain http (so ENVIRONMENT stays "local" and the https-only start-up
+# checks are skipped), blob links signed with Azurite's key instead of a managed identity, and
+# Mailpit instead of SendGrid.
+
+x-prod-image: &prod-image
+  image: testhub-prod:local
+  build:
+    context: .
+    dockerfile: Dockerfile.prod
+    args:
+      TESTHUB_URL: http://localhost:8080
+
+x-prod-env: &prod-env
+  ENVIRONMENT: local
+  DB_HOST: db
+  DB_NAME: testhub_prodcheck
+  DB_OWNER_USER: ${POSTGRES_USER:-testhub}
+  DB_OWNER_PASSWORD: ${POSTGRES_PASSWORD:-testhub}
+  DB_SSL: disable # the local Postgres has no TLS; Azure requires it
+  APP_DB_ROLE: ${APP_DB_ROLE:-testhub_app}
+  APP_DB_PASSWORD: ${APP_DB_PASSWORD:-testhub_app}
+  WEB_URL: http://localhost:8080
+  # Azurite's CORS rule is shared with the development stack, which sets it at start-up too:
+  # keep both sites in it so neither breaks the other's uploads.
+  CORS_ORIGINS: '["http://localhost:8080", "http://localhost:5173"]'
+  STORAGE_CONNECTION_STRING: ${STORAGE_CONNECTION_STRING:-DefaultEndpointsProtocol=http;AccountName=devstoreaccount1;AccountKey=Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==;BlobEndpoint=http://azurite:10000/devstoreaccount1;}
+  BLOB_PUBLIC_ENDPOINT: http://localhost:10000/devstoreaccount1
+  STORAGE_CONTAINER: attachments-prodcheck
+  SMTP_HOST: mailpit
+  SMTP_PORT: "1025"
+  EMAIL_FROM: TestHub <no-reply@testhub.local>
+  ORG_NAME: ${ORG_NAME:-cloudlex}
+  ORG_ADMIN_EMAIL: ${ORG_ADMIN_EMAIL:-admin@cloudlex.com}
+  ORG_ADMIN_PASSWORD: ${ORG_ADMIN_PASSWORD:-}
+  DEV_ORG_NAME: ${DEV_ORG_NAME:-cloudlex-dev}
+  DEV_ORG_ADMIN_EMAIL: ${DEV_ORG_ADMIN_EMAIL:-devadmin@cloudlex.com}
+  DEV_ORG_ADMIN_PASSWORD: ${DEV_ORG_ADMIN_PASSWORD:-}
+
+services:
+  # Azure creates the database with Bicep; here it's made once, if missing.
+  prod-db-init:
+    profiles: [prodcheck]
+    image: postgres:16
+    environment:
+      PGPASSWORD: ${POSTGRES_PASSWORD:-testhub}
+    command: >
+      sh -c "psql -h db -U ${POSTGRES_USER:-testhub} -d postgres -tc \"SELECT 1 FROM pg_database WHERE datname = 'testhub_prodcheck'\" | grep -q 1
+      || psql -h db -U ${POSTGRES_USER:-testhub} -d postgres -c 'CREATE DATABASE testhub_prodcheck'"
+    depends_on:
+      db: { condition: service_healthy }
+
+  # As the Azure "migrate" job: the restricted role, then the migrations.
+  prod-migrate:
+    <<: *prod-image
+    profiles: [prodcheck]
+    environment: *prod-env
+    command: ["sh", "-c", "python -m app.admin_cli ensure-db-role && alembic upgrade head"]
+    depends_on:
+      prod-db-init: { condition: service_completed_successfully }
+
+  prod-web:
+    <<: *prod-image
+    profiles: [prodcheck]
+    environment: *prod-env
+    ports: ["8080:8000"]
+    depends_on:
+      prod-migrate: { condition: service_completed_successfully }
+      azurite: { condition: service_started }
+      mailpit: { condition: service_started }
+
+  prod-worker:
+    <<: *prod-image
+    profiles: [prodcheck]
+    command: ["python", "-m", "app.worker"]
+    environment:
+      <<: *prod-env
+      KEEP_AWAKE_URL: http://prod-web:8000/health
+    depends_on:
+      prod-migrate: { condition: service_completed_successfully }

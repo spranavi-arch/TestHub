@@ -6,10 +6,18 @@ FOR UPDATE SKIP LOCKED, so several workers can run side by side without taking t
 
 Handlers run as the user who created the job, in a tenant-scoped session (row-level security
 applies), in one transaction: a failed job changes nothing.
+
+Every job ends (5D, scale to zero). Each kind has a time limit; a job past it is stopped and
+marked failed. While a job runs, a companion task records a heartbeat every minute and, deployed,
+requests KEEP_AWAKE_URL so the platform doesn't stop the app mid-job. The companion stops with
+the job, so a stuck job keeps the app awake for at most its limit, never indefinitely. A
+"running" job whose heartbeat is old has lost its worker and is marked failed.
 """
 
+import asyncio
 import logging
 import traceback
+import urllib.request
 import uuid
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
@@ -18,6 +26,7 @@ from typing import Any
 from sqlalchemy import select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import settings
 from app.core.tenancy import set_tenant
 from app.db import AppSession, SystemSession
 from app.models import Job, User
@@ -26,7 +35,18 @@ log = logging.getLogger(__name__)
 
 Handler = Callable[[AsyncSession, Job, User], Awaitable[dict[str, Any]]]
 HANDLERS: dict[str, Handler] = {}
-STALE_AFTER = timedelta(hours=1)
+# Seconds a job of each kind may run. Sized for the largest real work (an import of the 100k-case
+# load test); a job past its limit is almost certainly stuck.
+TIME_LIMITS: dict[str, int] = {
+    "email.send": 2 * 60,
+    "run.report_pdf": 10 * 60,
+    "attachments.purge": 30 * 60,
+    "cases.import": 60 * 60,
+}
+DEFAULT_TIME_LIMIT = 10 * 60
+HEARTBEAT_SECONDS = 60
+STALE_AFTER = timedelta(minutes=5)  # a running job without a heartbeat for this long has no worker
+TOO_LONG = "This took too long and was stopped. Try again, or ask an admin."
 
 
 class JobFailed(Exception):
@@ -75,7 +95,8 @@ async def _claim() -> Job | None:
         )
         if job is None:
             return None
-        job.status, job.started_at = "running", datetime.now(UTC)
+        job.status = "running"
+        job.started_at = job.heartbeat_at = datetime.now(UTC)
         return job
 
 
@@ -87,12 +108,38 @@ async def _finish(job_id: uuid.UUID, status: str, result: dict | None = None, er
         await s.execute(update(Job).where(Job.id == job_id).values(**values))
 
 
+def _ping(url: str) -> None:
+    """One request to the site, which the platform counts as traffic (keeps the app awake)."""
+    with urllib.request.urlopen(url, timeout=10) as response:  # noqa: S310 - our own address, from settings
+        response.read(0)
+
+
+async def _alive(job_id: uuid.UUID) -> None:
+    """Runs beside a job until it is cancelled: heartbeat, then keep-awake ping, every minute.
+    A failure is logged and never stops the job."""
+    while True:
+        await asyncio.sleep(HEARTBEAT_SECONDS)
+        try:
+            async with SystemSession() as s, s.begin():
+                await s.execute(update(Job).where(Job.id == job_id).values(heartbeat_at=datetime.now(UTC)))
+        except Exception:  # noqa: BLE001
+            log.warning("Could not record the heartbeat of job %s", job_id, exc_info=True)
+        if settings.keep_awake_url:
+            try:
+                await asyncio.to_thread(_ping, settings.keep_awake_url)
+            except Exception as exc:  # noqa: BLE001
+                log.warning("Keep-awake request failed (%s); the job goes on", exc.__class__.__name__)
+
+
 async def run_job(job: Job) -> None:
     _load_handlers()
     fn = HANDLERS.get(job.kind)
     if fn is None:
         await _finish(job.id, "failed", error=f"Unknown job kind: {job.kind}")
         return
+    limit = TIME_LIMITS.get(job.kind, DEFAULT_TIME_LIMIT)
+    companion = asyncio.create_task(_alive(job.id))
+    deadline = asyncio.timeout(limit)
     try:
         async with AppSession() as s:
             async with s.begin():
@@ -101,7 +148,17 @@ async def run_job(job: Job) -> None:
                 if user is None or not user.is_active:
                     raise JobFailed("The person who started this job no longer has access")
                 own = await s.get(Job, job.id)
-                result = await fn(s, own, user)
+                async with deadline:
+                    result = await fn(s, own, user)
+    except TimeoutError:
+        if not deadline.expired():  # a timeout inside the job (e.g. the mail server): an ordinary failure
+            log.error("Job %s (%s) failed:\n%s", job.id, job.kind, traceback.format_exc())
+            await _finish(job.id, "failed", error="Something went wrong while running this job. Try again.")
+            return
+        # "job_time_limit" is what the admins' alert looks for (infra/modules/alerts.bicep).
+        log.error("job_time_limit: job %s (%s) ran past %s s and was stopped", job.id, job.kind, limit)
+        await _finish(job.id, "failed", error=TOO_LONG)
+        return
     except JobFailed as exc:
         await _finish(job.id, "failed", result=exc.result, error=str(exc))
         return
@@ -109,6 +166,8 @@ async def run_job(job: Job) -> None:
         log.error("Job %s (%s) failed:\n%s", job.id, job.kind, traceback.format_exc())
         await _finish(job.id, "failed", error="Something went wrong while running this job. Try again.")
         return
+    finally:
+        companion.cancel()
     await _finish(job.id, "done", result=result)
 
 
@@ -125,13 +184,15 @@ async def run_pending_jobs(limit: int = 100) -> int:
 
 
 async def fail_stale_jobs() -> int:
-    """Jobs left 'running' by a worker that died are marked failed so their owners can retry."""
+    """Jobs left 'running' by a worker that stopped (the app went to sleep, restarted or crashed)
+    are marked failed so their owners can retry. A job another worker is still running has a
+    fresh heartbeat and is left alone. Jobs from before heartbeats fall back to their start."""
     async with SystemSession() as s, s.begin():
         result = await s.execute(
             text(
                 "UPDATE jobs SET status = 'failed', finished_at = now(), "
                 "error = 'The worker stopped while running this job. Try again.' "
-                "WHERE status = 'running' AND started_at < :cutoff"
+                "WHERE status = 'running' AND coalesce(heartbeat_at, started_at) < :cutoff"
             ),
             {"cutoff": datetime.now(UTC) - STALE_AFTER},
         )

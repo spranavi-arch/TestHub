@@ -206,9 +206,6 @@ class BulkResult(BaseModel):
 
 
 # ------------------------------------------------------------------ CSV import
-ImportField = Literal["suite", "section", "title", "preconditions", "steps", "expected", "priority", "type", "estimate"]
-
-
 class ImportField(BaseModel):
     key: str  # "cf:<field id>"
     name: str

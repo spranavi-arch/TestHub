@@ -263,6 +263,12 @@ def test_production_settings_are_checked(monkeypatch):
     monkeypatch.setattr(settings, "cookie_secure", True)
     monkeypatch.setattr(settings, "allow_signup", False)
     monkeypatch.setattr(settings, "web_url", "https://testhub.example.com")
+    # 5D added more checks (see test_production.py); give them safe values too.
+    monkeypatch.setattr(settings, "cors_origins", ["https://testhub.example.com"])
+    monkeypatch.setattr(settings, "storage_account_url", "https://acct.blob.core.windows.net/")
+    monkeypatch.setattr(settings, "smtp_host", "smtp.sendgrid.net")
+    monkeypatch.setattr(settings, "org_admin_password", "x" * 20)
+    monkeypatch.setattr(settings, "dev_org_admin_password", "y" * 20)
     check_production_settings()
 
 

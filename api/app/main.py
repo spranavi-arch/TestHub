@@ -14,6 +14,7 @@ from app.db import system_engine
 from app.mcp.server import endpoint as mcp_endpoint
 from app.core.bootstrap import ensure_fixed_orgs
 from app.core.oauth import OAUTH_PATHS, oauth_routes
+from app.web_static import page_csp, web_app_routes
 from app.routers import (
     admin_data,
     admin_tokens,
@@ -61,6 +62,14 @@ def check_production_settings() -> None:
         problems.append("ALLOW_SIGNUP must be false")
     if not settings.web_url.startswith("https://"):
         problems.append("WEB_URL must start with https://")
+    if "devstoreaccount1" in (settings.storage_connection_string or "") and not settings.storage_account_url:
+        problems.append("STORAGE_ACCOUNT_URL must be set (blob storage is still the local Azurite emulator)")
+    if settings.smtp_host in ("mailpit", "localhost"):
+        problems.append("SMTP_HOST must be a real mail service, not the local Mailpit")
+    if not settings.org_admin_password or not settings.dev_org_admin_password:
+        problems.append("ORG_ADMIN_PASSWORD and DEV_ORG_ADMIN_PASSWORD must be set (from Key Vault)")
+    if [o.rstrip("/") for o in settings.cors_origins] != [settings.web_url.rstrip("/")]:
+        problems.append("CORS_ORIGINS must be exactly [WEB_URL]")
     if problems:
         raise RuntimeError("Unsafe settings for a deployed TestHub: " + "; ".join(problems))
 
@@ -126,6 +135,7 @@ _SECURITY_HEADERS = {
 # The API only returns JSON (and redirects), so nothing it sends should run scripts or be framed.
 # The docs page loads Swagger UI's scripts, so it is left without this policy.
 _API_CSP = "default-src 'none'; frame-ancestors 'none'"
+_PAGE_CSP = page_csp()
 
 
 @app.middleware("http")
@@ -133,7 +143,10 @@ async def security_headers(request: Request, call_next):
     response = await call_next(request)
     for name, value in _SECURITY_HEADERS.items():
         response.headers.setdefault(name, value)
-    if not request.url.path.startswith("/api/docs"):
+    if response.headers.get("content-type", "").startswith("text/html") and not request.url.path.startswith("/api/"):
+        # The web app's pages (production image only): scripts and styles from this site.
+        response.headers.setdefault("Content-Security-Policy", _PAGE_CSP)
+    elif not request.url.path.startswith("/api/docs"):
         response.headers.setdefault("Content-Security-Policy", _API_CSP)
     if settings.cookie_secure:  # only over HTTPS: tells browsers never to use plain HTTP for this site
         response.headers.setdefault("Strict-Transport-Security", "max-age=31536000")
@@ -183,6 +196,8 @@ app.include_router(api)
 app.router.routes.append(Route("/api/mcp", mcp_endpoint))
 # OAuth for Claude and ChatGPT on the web (5B): discovery, /authorize, /token, /register, /revoke.
 app.router.routes.extend(oauth_routes())
+# The built web app (production image only), last: everything above takes precedence.
+app.router.routes.extend(web_app_routes())
 
 
 def custom_openapi() -> dict:

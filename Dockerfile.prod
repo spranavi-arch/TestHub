@@ -1,0 +1,69 @@
+# TestHub production image (5D): one image for the web/API container, the worker container and
+# the migrate job. Build from the repository root:
+#
+#   docker build -f Dockerfile.prod --build-arg TESTHUB_URL=https://testhub.cloudlex.com -t testhub .
+#
+# TESTHUB_URL is the address people use; the browser extension in this image signs in to it.
+#
+# On a network where Docker can't reach PyPI reliably, download the Linux wheels first and add:
+#   --build-context wheels=<folder of .whl files> --build-arg PIP_OFFLINE=1
+
+# ---- optional local wheels (empty unless --build-context wheels=... is given)
+FROM scratch AS wheels
+
+# ---- the web app: static files
+FROM node:22-alpine AS web
+WORKDIR /web
+COPY web/package.json web/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY web/ ./
+# The local extension download folder is not part of the build (the extension stage makes it).
+RUN rm -rf public/extension && npm run build
+
+# ---- the browser extension: zip + version.json, built for this TestHub's address
+FROM node:22-alpine AS extension
+ARG TESTHUB_URL
+RUN test -n "$TESTHUB_URL" || (echo "Build with --build-arg TESTHUB_URL=https://..." >&2; exit 1)
+WORKDIR /extension
+COPY extension/package.json extension/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY extension/ ./
+RUN TESTHUB_URL="$TESTHUB_URL" npm run build && npm run zip -- /out
+
+# ---- runtime: Python only, no build tools or test packages
+FROM python:3.12-slim AS runtime
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1
+WORKDIR /app
+
+# WeasyPrint (PDF run reports) needs Pango and a font.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0 fonts-dejavu-core \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY api/requirements.txt ./
+ARG PIP_OFFLINE=
+RUN --mount=type=bind,from=wheels,target=/wheels \
+    if [ -n "$PIP_OFFLINE" ]; then pip install --no-index --find-links /wheels -r requirements.txt; \
+    else pip install --timeout 120 --retries 10 -r requirements.txt; fi
+
+ENV STATIC_DIR=/app/static \
+    EXTENSION_DIR=/app/static/extension \
+    XDG_CACHE_HOME=/tmp/.cache
+# (the app user has no home folder; the PDF renderer's font cache goes to /tmp)
+COPY api/alembic.ini ./
+COPY api/alembic ./alembic
+COPY api/app ./app
+COPY --from=web /web/dist ./static
+COPY --from=extension /out ./static/extension
+
+# Never run as root.
+RUN useradd --system --uid 10001 --no-create-home testhub && chown -R testhub /app
+USER testhub
+
+EXPOSE 8000
+# No migrations here (the migrate job runs them once per release) and no auto-reload.
+# --proxy-headers: behind Azure's ingress, so client addresses (sign-in limits) and https URLs are right.
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers", "--forwarded-allow-ips", "*", "--timeout-graceful-shutdown", "20"]

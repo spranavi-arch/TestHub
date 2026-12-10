@@ -433,11 +433,6 @@ After changing it, rebuild the extension and press reload on it in `chrome://ext
 
 See [extension/README.md](extension/README.md) for the permissions and for development.
 
-## Not built yet
-| Item | Comes in |
-|---|---|
-| One production container, Bicep files in `infra/`, backups | Phase 5D / when an Azure account exists |
-
 ## Future scope
 These were decided against for now (2026-12-04) and may come back later:
 - A calendar of run deadlines, with an iCal feed for Outlook or Google Calendar.
@@ -446,11 +441,46 @@ These were decided against for now (2026-12-04) and may come back later:
 - A collapsible sidebar and a phone layout, including a less cramped case table when the case detail pane is open (dropped from 4B on 2026-12-04).
 - A report builder with saved reports (dropped from 4C on 2026-12-04, because the dashboards, the Overview and CSV export cover what the QA team needs today). It comes back if the team asks for it at Gate E.
 
-## Moving to Azure later
+## Production (Phase 5D)
 
-Point these `.env` values at the Azure resources. No code changes are needed.
+Production is one Azure Container App with two containers built from the same image, [Dockerfile.prod](Dockerfile.prod):
+- `web` serves the API, OAuth, MCP, the built web app and the extension zip;
+- `worker` runs the background jobs.
 
-- `DATABASE_URL_OWNER` and `DATABASE_URL_APP`: in compose these are built from the `POSTGRES_*` and `APP_DB_*` values with host `db`. For Azure, set both URLs directly on the API. Create the `testhub_app` role the same way [docker/postgres/init.sh](docker/postgres/init.sh) does.
-- `STORAGE_CONNECTION_STRING`, and set `BLOB_PUBLIC_ENDPOINT` to the account's blob URL.
-- `SMTP_*`: SendGrid. `SMTP_HOST=smtp.sendgrid.net`, `SMTP_PORT=587`, `SMTP_STARTTLS=true`, `SMTP_USERNAME=apikey` (the literal word), `SMTP_PASSWORD` = a TestHub-only SendGrid API key with only Mail Send access (keep it in Key Vault, never in Git), and `EMAIL_FROM` = a sender verified in SendGrid. Turn click tracking off for TestHub's mail so invite and sign-in links are sent unchanged.
-- `WEB_URL`, `CORS_ORIGINS`, and `COOKIE_SECURE=true`.
+A Container Apps job called `migrate` runs once per release. The app sleeps after 5 idle minutes and runs at most one copy. While a job runs, the worker keeps it awake, and every job has a time limit, so a stuck job can't keep it awake for ever.
+
+[infra/README.md](infra/README.md) has the Azure resources, the costs and the first deployment, step by step. Nothing is created in Azure without the owner's OK.
+
+### Check the production image on this machine
+
+```
+docker compose -f docker-compose.yml -f docker-compose.prodcheck.yml --profile prodcheck up -d --build
+```
+This starts the production image at http://localhost:8080 on its own database (`testhub_prodcheck`), using the local Postgres, Azurite and Mailpit. Set `ORG_ADMIN_PASSWORD` in `.env` or the shell to get a built-in admin. Stop it with the same command and `down` in place of `up -d --build`.
+
+If Docker can't reach PyPI reliably, download the Linux packages on Windows first and build from them:
+```
+docker build -f Dockerfile.prod --build-context wheels=<folder> --build-arg PIP_OFFLINE=1 --build-arg TESTHUB_URL=http://localhost:8080 -t testhub-prod:local .
+```
+Download them with `pip download --no-deps --platform manylinux_2_28_x86_64 --python-version 3.12 --only-binary=:all: -d <folder> ...` for each package in a `pip freeze` of the API container. Then start the stack with `--no-build`.
+
+Checked on 2026-12-09:
+- **Smoke test, 19/19 passed:** sign-in with the forced password change, an upload to blob storage, the worker's PDF, the invite email, OAuth and MCP discovery, the extension zip, and no CSP errors.
+- **Cold start to healthy:** 5–6 s.
+- **Stop (SIGTERM):** clean in 2 s.
+- **After waking:** an email queued while asleep is sent, and a job cut off by the stop is marked failed.
+
+### Settings that differ in production
+
+These are all set by the Bicep files; secrets come from Key Vault.
+
+| Setting | Production |
+|---|---|
+| `DB_HOST`, `DB_NAME`, `DB_OWNER_USER`, `DB_OWNER_PASSWORD`, `APP_DB_PASSWORD` | Used to build both database addresses, with `?ssl=require` (`DB_SSL=disable` only locally). |
+| `STORAGE_ACCOUNT_URL` | Blob storage through the managed identity. Links are signed with a user delegation key; there are no account keys. |
+| `SMTP_*`, `EMAIL_FROM` | SendGrid: `smtp.sendgrid.net:587`, STARTTLS, user `apikey`, a TestHub-only key with Mail Send access only, and a verified sender. Turn click tracking off. |
+| `WEB_URL`, `CORS_ORIGINS`, `COOKIE_SECURE=true` | `CORS_ORIGINS` must be exactly `["<WEB_URL>"]`. |
+| `STATIC_DIR`, `EXTENSION_DIR` | Where the image keeps the built web app and the extension. |
+| `KEEP_AWAKE_URL` | `<WEB_URL>/health`. The worker pings it every minute while a job runs. |
+
+In production, TestHub refuses to start if any of these is unsafe: the Azurite key, Mailpit, an empty built-in admin password, wrong CORS settings, insecure cookies, or `http` addresses.

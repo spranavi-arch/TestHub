@@ -1,0 +1,14 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentParameters.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "namePrefix": { "value": "testhub" },
+    "customDomain": { "value": "testhub.example.com" },
+    "customDomainCertificate": { "value": false },
+    "adminAlertEmail": { "value": "testhub-admins@example.com" },
+    "emailFrom": { "value": "TestHub <no-reply@example.com>" },
+    "warmOfficeHours": { "value": false },
+    "maxReplicas": { "value": 3 },
+    "timeZone": { "value": "Asia/Kolkata" }
+  }
+}

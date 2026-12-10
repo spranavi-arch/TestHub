@@ -1,0 +1,16 @@
+# Keeps the production build context small and free of anything private.
+.git
+.env
+.env.*
+!.env.example
+Screenshots
+PROJECT_GUIDE.md
+**/node_modules
+**/dist
+**/__pycache__
+**/.pytest_cache
+**/*.tsbuildinfo
+extension/*.zip
+web/public/extension
+api/tests
+infra

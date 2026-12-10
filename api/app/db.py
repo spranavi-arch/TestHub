@@ -9,7 +9,9 @@ from app.config import settings
 def _make_engine(url: str):
     if settings.db_disable_pool:
         return create_async_engine(url, poolclass=NullPool)
-    return create_async_engine(url, pool_pre_ping=True, pool_size=10, max_overflow=10)
+    return create_async_engine(
+        url, pool_pre_ping=True, pool_size=settings.db_pool_size, max_overflow=settings.db_max_overflow
+    )
 
 
 # Restricted role: row-level security limits every query to the current org.

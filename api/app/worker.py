@@ -16,6 +16,7 @@ from app.core.security import expire_sessions
 log = logging.getLogger("testhub.worker")
 POLL_SECONDS = 1.0
 CLEANUP_SECONDS = 3600  # expired report PDFs and sign-ins are deleted at start-up, then hourly
+STALE_CHECK_SECONDS = 300  # jobs whose worker stopped (heartbeat too old) are failed every 5 minutes
 
 
 async def main() -> None:
@@ -47,7 +48,15 @@ async def main() -> None:
         log.warning("Marked %s stale job(s) as failed", stale)
     log.info("Worker started")
     last_cleanup = 0.0
+    last_stale_check = time.monotonic()
     while not stop.is_set():
+        if time.monotonic() - last_stale_check >= STALE_CHECK_SECONDS:
+            last_stale_check = time.monotonic()
+            try:
+                if stale := await fail_stale_jobs():
+                    log.warning("Marked %s job(s) whose worker stopped as failed", stale)
+            except Exception:  # noqa: BLE001
+                log.exception("Could not check for stopped jobs")
         if time.monotonic() - last_cleanup >= CLEANUP_SECONDS or not last_cleanup:
             last_cleanup = time.monotonic()
             try:

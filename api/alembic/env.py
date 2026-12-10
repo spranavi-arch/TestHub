@@ -5,8 +5,13 @@ from alembic import context
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
 
-# Migrations always run as the owner role. Tests point this at the test database.
-DATABASE_URL = os.environ.get("DATABASE_URL_OWNER", "postgresql+asyncpg://testhub:testhub@db:5432/testhub")
+# Migrations always run as the owner role. Tests point DATABASE_URL_OWNER at the test database;
+# deployed, the URL is built from DB_HOST and the owner password (see app.config).
+DATABASE_URL = os.environ.get("DATABASE_URL_OWNER") if not os.environ.get("DB_HOST") else None
+if DATABASE_URL is None:
+    from app.config import Settings
+
+    DATABASE_URL = Settings().database_url_owner
 
 
 def do_run_migrations(connection) -> None:
