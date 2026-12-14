@@ -1,10 +1,10 @@
 import clsx from "clsx";
-import { Paperclip, X } from "lucide-react";
+import { Camera, Paperclip, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import type { Session } from "../App";
 import { api, ApiError, textToHtml, type Mentioned } from "../lib/api";
-import { toShot, type Shot } from "../lib/shots";
+import { captureScreen, screenshotName, toShot, type Shot } from "../lib/shots";
 import type { CustomField, Project, RunCase, RunCaseDetail } from "../lib/types";
 import { attachToResult, MAX_BYTES, MAX_FILES } from "../lib/upload";
 import { Button, ErrorBox, inputClass, useLoad } from "../ui";
@@ -38,6 +38,7 @@ export function ResultForm({
   const [error, setError] = useState<string | null>(null);
   const [failedUploads, setFailedUploads] = useState<{ resultId: string; shot: Shot }[]>([]);
   const fileInput = useRef<HTMLInputElement>(null);
+  const [capturing, setCapturing] = useState(false);
 
   const recordable = session.statuses.filter((s) => s.system_key !== "untested");
   const fields = useLoad(() => api<CustomField[]>("/custom-fields"), []);
@@ -71,6 +72,19 @@ export function ResultForm({
         const shot = toShot(file, file.name || `pasted-${runCase.key}.png`);
         setShots((current) => (current.length >= MAX_FILES ? current : [...current, shot]));
       }
+    }
+  }
+
+  async function takeScreenshot() {
+    setError(null);
+    setCapturing(true);
+    try {
+      const blob = await captureScreen();
+      if (blob) addFiles([new File([blob], screenshotName(), { type: "image/png" })]);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setCapturing(false);
     }
   }
 
@@ -184,11 +198,21 @@ export function ResultForm({
         </p>
       )}
 
-      <div className="flex items-center gap-1.5">
+      <div className="flex flex-wrap items-center gap-1.5">
         <Button variant="secondary" size="sm" onClick={() => fileInput.current?.click()} title="Attach screenshots or other files">
           <Paperclip className="size-3.5" /> Attach
         </Button>
-        <span className="whitespace-nowrap text-xs text-muted">or paste (Ctrl+V)</span>
+        <Button
+          variant="secondary"
+          size="sm"
+          loading={capturing}
+          disabled={capturing || shots.length >= MAX_FILES}
+          onClick={takeScreenshot}
+          title="Take a screenshot of a tab, window or your screen (Chrome asks which)"
+        >
+          {!capturing && <Camera className="size-3.5" />} Screenshot
+        </Button>
+        <span className="whitespace-nowrap text-xs text-muted">or paste</span>
         <input
           ref={fileInput}
           type="file"

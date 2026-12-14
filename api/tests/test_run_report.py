@@ -93,7 +93,9 @@ async def test_report_follows_the_screen_rules(client, proj, make_client, render
     tess = make_client()
     await add_user(client, tess, "Tess Tester", [(pid, roles["Tester"])])
     contractor = make_client()
-    r = await client.post(f"{API}/admin/roles", json={"name": "Contractor", "permissions": ["project.view", "test_run.view"]})
+    r = await client.post(
+        f"{API}/admin/roles", json={"name": "Contractor", "permissions": ["project.view", "test_run.view", "report.view"]}
+    )
     await add_user(client, contractor, "Cora Contractor", [(pid, r.json()["id"])])
 
     run = await make_run(client, pid)
@@ -101,10 +103,11 @@ async def test_report_follows_the_screen_rules(client, proj, make_client, render
     await client.post(f"{API}/runs/{run['id']}/assign", json={"run_case_ids": [items[1]["id"]], "assignee_id": await me_id(contractor)})
     await add_result(client, items[0]["id"], s["failed"]["id"], time_spent_min=45)
 
-    # A Tester (no Dashboard › View) gets the report, without other people's time.
-    await ask(tess, run["id"])
-    await run_pending_jobs()
-    assert "45m" not in rendered[-1] and "hidden" in rendered[-1]
+    # Reports are for people with Reports › View: a Tester and a new organisation's Lead get 403.
+    assert (await tess.post(f"{API}/runs/{run['id']}/report")).status_code == 403
+    lee = make_client()
+    await add_user(client, lee, "Lee Lead", [(pid, roles["Lead"])])
+    assert (await lee.post(f"{API}/runs/{run['id']}/report")).status_code == 403
 
     # Need to know: only the contractor's own case is listed.
     job_id = await ask(contractor, run["id"])

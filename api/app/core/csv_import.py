@@ -11,6 +11,8 @@ import io
 import re
 from dataclasses import dataclass, field
 
+from app.core.richtext import clean_html, looks_like_html
+
 MAX_BYTES = 5 * 1024 * 1024  # above either limit the import runs as a background job
 MAX_ROWS = 5000
 JOB_MAX_BYTES = 25 * 1024 * 1024
@@ -144,6 +146,8 @@ def _to_html(text: str) -> str:
     text = text.strip()
     if not text:
         return ""
+    if looks_like_html(text):  # exported from another tool as HTML: keep the formatting
+        return clean_html(text)
     paragraphs = [p for p in re.split(r"\n\s*\n", text) if p.strip()]
     return "".join("<p>" + html.escape(p.strip()).replace("\n", "<br>") + "</p>" for p in paragraphs)
 

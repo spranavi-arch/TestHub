@@ -18,7 +18,6 @@ import { api, errorText } from "../../api/client";
 import {
   keys,
   useAllCases,
-  useAssignees,
   useCaseTypes,
   usePlans,
   useSuites,
@@ -37,6 +36,7 @@ import { Checkbox, Input, Select, Textarea } from "../../components/ui/Input";
 import { Spinner } from "../../components/ui/Spinner";
 import { useToast } from "../../components/ui/Toast";
 import { PRIORITIES } from "../cases/Priority";
+import { AssignTable, CasePickTable } from "./RunCaseTables";
 
 /** Today as YYYY-MM-DD in the browser's time zone. */
 function todayLocal() {
@@ -86,23 +86,26 @@ export function RunWizard({
   const [name, setName] = useState(run?.name ?? "");
   const [description, setDescription] = useState(run?.description ?? "");
   const [deadline, setDeadline] = useState(run?.deadline ?? "");
-  const [assignee, setAssignee] = useState("");
+  // 4F: create mode has two steps; "assign" says who tests each case (case id -> user id).
+  const [step, setStep] = useState<"cases" | "assign">("cases");
+  const [assignments, setAssignments] = useState<Record<string, string>>({});
   const [planId, setPlanId] = useState(
     mode.kind === "create" ? (mode.planId ?? "") : "",
   );
   const plans = usePlans(projectId);
+  const suites = useSuites(projectId).data ?? [];
   const [selection, setSelection] = useState<Selection>(() => ({
     mode: run?.selection_mode ?? "all",
     filter: { ...emptyFilter(), ...(run?.selection_filter ?? {}) },
     case_ids: mode.kind === "selection" ? mode.caseIds : [],
   }));
-  const assignees = useAssignees(projectId);
+  const allCases = useAllCases(projectId, mode.kind === "create");
 
   const debounced = useDebounced(selection);
   const preview = useQuery({
     queryKey: ["run-preview", projectId, debounced],
     queryFn: () =>
-      api<{ count: number }>(`/projects/${projectId}/runs/preview`, {
+      api<{ count: number; case_ids: string[] }>(`/projects/${projectId}/runs/preview`, {
         method: "POST",
         body: debounced,
       }),
@@ -115,6 +118,22 @@ export function RunWizard({
     selection.mode === "manual"
       ? selection.case_ids.length
       : preview.data?.count;
+  // The cases going into the run, for the Assign step.
+  const runCaseIds = useMemo(
+    () =>
+      selection.mode === "manual"
+        ? selection.case_ids
+        : debounced === selection
+          ? (preview.data?.case_ids ?? [])
+          : [],
+    [selection, debounced, preview.data],
+  );
+  const runCases = useMemo(() => {
+    const byId = new Map((allCases.data ?? []).map((c) => [c.id, c]));
+    return runCaseIds.flatMap((id) => byId.get(id) ?? []);
+  }, [runCaseIds, allCases.data]);
+  const previewCurrent =
+    selection.mode === "manual" || (debounced === selection && !preview.isFetching);
 
   const save = useMutation({
     mutationFn: async () => {
@@ -126,8 +145,12 @@ export function RunWizard({
             description,
             deadline: deadline || null,
             selection,
-            assignee_id: assignee || null,
+            assignee_id: null,
             plan_id: planId || null,
+            // Only cases still in the selection (it may have changed after assigning).
+            assignments: runCaseIds
+              .filter((id) => assignments[id])
+              .map((id) => ({ case_id: id, assignee_id: assignments[id] })),
           },
         });
       }
@@ -171,12 +194,15 @@ export function RunWizard({
         ? `Edit ${mode.run.key}`
         : `Change selection of ${mode.run.key}`;
   const canSave =
-    (!showDetails || !!name.trim()) && (!showSelection || (count ?? 0) > 0);
+    (!showDetails || !!name.trim()) &&
+    (!showSelection || (count ?? 0) > 0) &&
+    (mode.kind !== "create" || !Object.keys(assignments).length || previewCurrent);
+  const assigned = runCaseIds.filter((id) => assignments[id]).length;
 
   return (
     <Drawer
       open
-      wide={showSelection}
+      wide={showSelection ? "xl" : false}
       onOpenChange={(o) => !o && onClose()}
       title={title}
       description={
@@ -201,9 +227,25 @@ export function RunWizard({
               )}
             </span>
           )}
-          <Button variant="secondary" onClick={onClose}>
-            Cancel
-          </Button>
+          {mode.kind === "create" && step === "assign" ? (
+            <Button variant="secondary" onClick={() => setStep("cases")}>
+              Back
+            </Button>
+          ) : (
+            <Button variant="secondary" onClick={onClose}>
+              Cancel
+            </Button>
+          )}
+          {mode.kind === "create" && step === "cases" && (
+            <Button
+              variant="secondary"
+              disabled={!name.trim() || !(count ?? 0) || !previewCurrent || allCases.isPending}
+              onClick={() => setStep("assign")}
+            >
+              Next: assign testers
+              {assigned ? ` (${assigned} assigned)` : ""}
+            </Button>
+          )}
           <Button
             type="submit"
             form="run-wizard"
@@ -217,7 +259,37 @@ export function RunWizard({
     >
       <form id="run-wizard" onSubmit={submit} className="space-y-6">
         <FormError message={save.error ? errorText(save.error) : null} />
-        {showDetails && (
+        {mode.kind === "create" && (
+          <ol className="flex gap-2 text-sm" aria-label="Steps">
+            {(
+              [
+                ["cases", "1. Details and cases"],
+                ["assign", "2. Assign testers (optional)"],
+              ] as const
+            ).map(([key, label]) => (
+              <li
+                key={key}
+                aria-current={step === key ? "step" : undefined}
+                className={clsx(
+                  "rounded-full px-3 py-1",
+                  step === key ? "bg-brand-soft font-medium text-brand" : "text-muted",
+                )}
+              >
+                {label}
+              </li>
+            ))}
+          </ol>
+        )}
+        {mode.kind === "create" && step === "assign" && (
+          <AssignTable
+            projectId={projectId}
+            cases={runCases}
+            suites={suites}
+            assignments={assignments}
+            onChange={setAssignments}
+          />
+        )}
+        {showDetails && step === "cases" && (
           <div className="space-y-4">
             <Field label="Name" htmlFor="run-name">
               <Input
@@ -257,26 +329,6 @@ export function RunWizard({
                   onChange={(e) => setDeadline(e.target.value)}
                 />
               </Field>
-              {mode.kind === "create" && (
-                <Field
-                  label="Assign every case to"
-                  htmlFor="run-assignee"
-                  hint="Optional. You can assign cases individually later."
-                >
-                  <Select
-                    id="run-assignee"
-                    value={assignee}
-                    onChange={(e) => setAssignee(e.target.value)}
-                  >
-                    <option value="">Nobody yet</option>
-                    {assignees.data?.map((a) => (
-                      <option key={a.user_id} value={a.user_id}>
-                        {a.name}
-                      </option>
-                    ))}
-                  </Select>
-                </Field>
-              )}
               {mode.kind === "create" && !!plans.data?.length && (
                 <Field
                   label="Test plan"
@@ -300,7 +352,7 @@ export function RunWizard({
             </div>
           </div>
         )}
-        {showSelection && (
+        {showSelection && step === "cases" && (
           <SelectionEditor
             projectId={projectId}
             value={selection}
@@ -397,7 +449,7 @@ function SelectionEditor({
         />
       )}
       {value.mode === "manual" && (
-        <CasePicker
+        <PickCases
           projectId={projectId}
           suites={suites}
           value={value.case_ids}
@@ -405,6 +457,29 @@ function SelectionEditor({
         />
       )}
     </fieldset>
+  );
+}
+
+function PickCases({
+  projectId,
+  suites,
+  value,
+  onChange,
+}: {
+  projectId: string;
+  suites: Suite[];
+  value: string[];
+  onChange: (ids: string[]) => void;
+}) {
+  const { data: cases, isPending } = useAllCases(projectId);
+  if (isPending) return <Spinner className="size-5" />;
+  return (
+    <CasePickTable
+      cases={cases ?? []}
+      suites={suites}
+      value={value}
+      onChange={onChange}
+    />
   );
 }
 

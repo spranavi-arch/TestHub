@@ -3,6 +3,7 @@ import react from "@vitejs/plugin-react";
 import { defineConfig, loadEnv } from "vite";
 
 import { buildId } from "./scripts/build-id.mjs";
+import { checkRichTextCopy } from "./scripts/richtext-copy.mjs";
 
 // The TestHub address is built in, so testers never type it. It comes from the repo's .env (or the
 // shell, which wins), first found of:
@@ -27,6 +28,7 @@ function serverAddress(mode: string): string {
 // __BUILD_ID__ fingerprints this build. dist/build.json carries it to `npm run zip`, which writes
 // it into version.json next to the zip; the panel compares the two and asks people to update.
 export default defineConfig(async ({ mode }) => {
+  checkRichTextCopy();
   const server = serverAddress(mode);
   const build = await buildId(".", server);
   console.log(`TestHub extension -> ${server} (build ${build})`);

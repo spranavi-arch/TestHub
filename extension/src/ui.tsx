@@ -1,6 +1,8 @@
 import clsx from "clsx";
 import { Loader2 } from "lucide-react";
-import { useCallback, useEffect, useState, type ComponentProps, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
+
+import { api } from "./lib/api";
 
 export function Button({
   variant = "primary",
@@ -74,4 +76,25 @@ export function useLoad<T>(load: () => Promise<T>, deps: unknown[]) {
     };
   }, [run, tick]);
   return { ...state, reload: () => setTick((t) => t + 1) };
+}
+
+const INLINE_IMAGE = /^\/api\/v1\/attachments\/([0-9a-f-]{36})\/raw$/i;
+
+/** Stored rich text (steps, preconditions, comments), styled like the web app (richtext.css).
+ * Pictures in it point at TestHub's own address, which needs the web's sign-in cookie; the panel
+ * signs in with a token instead, so it asks for each picture's short-lived link. */
+export function Rich({ html, className }: { html: string; className?: string }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const images = [...(ref.current?.querySelectorAll("img") ?? [])];
+    for (const img of images) {
+      const id = INLINE_IMAGE.exec(img.getAttribute("src") ?? "")?.[1];
+      if (!id) continue;
+      img.removeAttribute("src");
+      api<{ download_url: string }>(`/attachments/${id}`)
+        .then((a) => (img.src = a.download_url))
+        .catch(() => (img.alt = img.alt || "Picture not available"));
+    }
+  }, [html]);
+  return <div ref={ref} className={clsx("rt", className)} dangerouslySetInnerHTML={{ __html: html }} />;
 }

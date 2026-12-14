@@ -3,7 +3,7 @@ import { Lock, Paperclip, UserRound, X } from "lucide-react";
 import type { Session } from "../App";
 import { api } from "../lib/api";
 import type { Project, RunCase, RunCaseDetail } from "../lib/types";
-import { Button, ErrorBox, Note, Spinner, useLoad } from "../ui";
+import { Button, ErrorBox, Note, Rich, Spinner, useLoad } from "../ui";
 import { ResultForm } from "./ResultForm";
 
 /** One case, as on the web case panel: add a result (if it's yours, or you can edit runs), then the
@@ -80,7 +80,7 @@ export function CaseDetail({
             {d!.preconditions && (
               <section>
                 <h3 className="mb-1 text-xs font-semibold text-muted uppercase">Preconditions</h3>
-                <div className="rich" dangerouslySetInnerHTML={{ __html: d!.preconditions }} />
+                <Rich html={d!.preconditions} />
               </section>
             )}
             <section>
@@ -93,12 +93,12 @@ export function CaseDetail({
                     <li key={i} className="rounded-md border border-border bg-surface p-2">
                       <div className="flex gap-2">
                         <span className="text-xs font-semibold text-muted">{i + 1}</span>
-                        <div className="rich min-w-0 flex-1" dangerouslySetInnerHTML={{ __html: step.instruction }} />
+                        <Rich html={step.instruction} className="min-w-0 flex-1" />
                       </div>
                       {step.expected && (
                         <div className="mt-1 ml-5 border-t border-border pt-1">
-                          <span className="text-xs font-medium text-muted">Expected: </span>
-                          <div className="rich inline" dangerouslySetInnerHTML={{ __html: step.expected }} />
+                          <span className="text-xs font-medium text-muted">Expected</span>
+                          <Rich html={step.expected} />
                         </div>
                       )}
                     </li>
@@ -124,7 +124,7 @@ export function CaseDetail({
                             {r.created_by_name} · {new Date(r.created_at).toLocaleString()}
                           </span>
                         </div>
-                        {r.comment && <div className="rich mt-1" dangerouslySetInnerHTML={{ __html: r.comment }} />}
+                        {r.comment && <Rich html={r.comment} className="mt-1" />}
                         {r.files.length > 0 && (
                           <p className="mt-1 flex items-center gap-1 text-xs text-muted">
                             <Paperclip className="size-3" /> {r.files.map((f) => f.filename).join(", ")}

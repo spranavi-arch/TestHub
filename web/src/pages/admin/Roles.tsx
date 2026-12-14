@@ -31,9 +31,20 @@ const ACTION_LABELS: Record<string, string> = {
   delete: "Delete",
 };
 
-/** Edit or Delete in an area needs View there, so View is ticked and locked while either is on. */
-function viewLocked(perms: Set<string>, area: string) {
-  return perms.has(`${area}.edit`) || perms.has(`${area}.delete`);
+/** Edit or Delete in an area needs View there, so View is ticked and locked while either is on.
+ * The same for a permission another one needs (Reports › View needs Dashboard › View). */
+function lockedBy(
+  perms: Set<string>,
+  p: string,
+  implies: Record<string, string>,
+): string | null {
+  const [area, action] = p.split(".");
+  if (action === "view" && (perms.has(`${area}.edit`) || perms.has(`${area}.delete`)))
+    return "Needed while Add & edit or Delete is on";
+  for (const [from, to] of Object.entries(implies))
+    if (to === p && perms.has(from))
+      return `Needed while ${AREA_LABELS[from.split(".")[0]] ?? from} › View is on`;
+  return null;
 }
 
 function sameSet(a: Set<string>, b: string[]) {
@@ -161,6 +172,8 @@ function RoleDetail({
     else {
       next.add(p);
       if (action !== "view") next.add(`${area}.view`);
+      const implied = catalog.data?.implies?.[p];
+      if (implied) next.add(implied);
     }
     setPerms(next);
   }
@@ -222,18 +235,22 @@ function RoleDetail({
                 <TD className="font-medium">{AREA_LABELS[area] ?? area}</TD>
                 {catalog.data.actions.map((action) => {
                   const p = `${area}.${action}`;
-                  const locked = action === "view" && viewLocked(perms, area);
+                  if (!catalog.data.permissions.includes(p))
+                    return (
+                      <TD key={p} className="text-center text-muted">
+                        <span title="Reports are created and downloaded, not edited">
+                          –
+                        </span>
+                      </TD>
+                    );
+                  const reason = lockedBy(perms, p, catalog.data.implies ?? {});
                   return (
                     <TD key={p} className="text-center">
                       <Checkbox
                         aria-label={`${AREA_LABELS[area] ?? area} ${ACTION_LABELS[action] ?? action}`}
-                        checked={perms.has(p) || locked}
-                        disabled={locked}
-                        title={
-                          locked
-                            ? "Needed while Add & edit or Delete is on"
-                            : undefined
-                        }
+                        checked={perms.has(p) || !!reason}
+                        disabled={!!reason}
+                        title={reason ?? undefined}
                         onChange={() => toggle(area, action)}
                       />
                     </TD>
@@ -245,9 +262,9 @@ function RoleDetail({
         </Table>
       )}
       <p className="mt-3 text-xs text-muted">
-        Ticking Add & edit or Delete also gives View. Issues, requirements and
-        reports arrive in later phases; permissions set now apply when they
-        ship.
+        Ticking Add & edit or Delete also gives View. Reports › View lets people
+        create and download reports for the project, and also gives Dashboard ›
+        View. Admins always have every permission.
       </p>
       <div className="mt-4 flex justify-end gap-2">
         <Button

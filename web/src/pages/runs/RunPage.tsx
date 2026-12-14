@@ -26,6 +26,7 @@ import {
 } from "../../api/hooks";
 import type { Run, SectionBreakdown } from "../../api/types";
 import { Comments } from "../../components/Comments";
+import { Pager, usePageSize } from "../../components/Pager";
 import { Button } from "../../components/ui/Button";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { Checkbox, Input, Select } from "../../components/ui/Input";
@@ -41,6 +42,7 @@ import { PageSpinner, Spinner } from "../../components/ui/Spinner";
 import { useToast } from "../../components/ui/Toast";
 import { formatDay } from "../../lib/format";
 import { can } from "../../lib/perms";
+import { useRangeSelection } from "../../lib/useRangeSelection";
 import { RunCasePanel } from "./RunCasePanel";
 import { RunDashboardView, RunDetailsView } from "./RunDashboard";
 import { RunReportButton } from "./RunReportButton";
@@ -96,14 +98,35 @@ export function RunPage() {
     return () => clearTimeout(t);
   }, [search]);
 
+  const [pageSize, setPageSize] = usePageSize("run-cases", 100);
+  const [page, setPage] = useState(0);
+  const filterKey = `${statusFilter}|${assigneeFilter}|${sectionFilter}|${mine}|${q}`;
+  // New filters: back to the first page, and nothing stays ticked that is no longer shown.
+  useEffect(() => {
+    setPage(0);
+    setChecked(new Set());
+  }, [filterKey]);
   const cases = useRunCases(runId, {
     status_id: statusFilter ? [statusFilter] : undefined,
     assignee_id: assigneeFilter || undefined,
     section_id: sectionFilter ? [sectionFilter] : undefined,
     mine,
     q: q || undefined,
+    limit: pageSize,
+    offset: page * pageSize,
   });
   const items = cases.data?.items ?? [];
+  // Rule 4: testers record results only on their own cases; Test Run › Edit on any case.
+  const editAll = !!me && can(me, projectId, "test_run.edit");
+  const recordable = (c: { assignee_id: string | null }) =>
+    editAll || c.assignee_id === me?.user.id;
+  const itemById = new Map(items.map((c) => [c.id, c]));
+  const range = useRangeSelection(
+    items.map((c) => c.id),
+    checked,
+    setChecked,
+    (id) => !runQuery.data?.is_locked && !!itemById.get(id) && recordable(itemById.get(id)!),
+  );
 
   const refresh = () => {
     queryClient.invalidateQueries({ queryKey: keys.run(runId) });
@@ -149,8 +172,7 @@ export function RunPage() {
   const canEdit = can(me, projectId, "test_run.edit");
   const canDelete = can(me, projectId, "test_run.delete");
   const needToKnow = !can(me, projectId, "test_case.view");
-  // Rule 4: testers record results only on their own cases; Test Run › Edit on any case.
-  const mayRecord = (c: { assignee_id: string | null }) => canEdit || c.assignee_id === me.user.id;
+  const mayRecord = recordable;
   const project = me.projects.find((p) => p.id === projectId);
   const open = (id: string | null) =>
     setParams(
@@ -186,14 +208,15 @@ export function RunPage() {
   const allChecked = pickable.length > 0 && pickable.every((c) => checked.has(c.id));
 
   async function openSelection() {
-    const all = await api<{ items: { case_id: string }[] }>(
-      `/runs/${runId}/cases?limit=1000`,
-    );
-    setWizard({
-      kind: "selection",
-      run: run!,
-      caseIds: all.items.map((c) => c.case_id),
-    });
+    const ids: string[] = [];
+    for (let offset = 0; ; offset += 1000) {
+      const page = await api<{ items: { case_id: string }[]; total: number }>(
+        `/runs/${runId}/cases?limit=1000&offset=${offset}`,
+      );
+      ids.push(...page.items.map((c) => c.case_id));
+      if (ids.length >= page.total || !page.items.length) break;
+    }
+    setWizard({ kind: "selection", run: run!, caseIds: ids });
   }
 
   return (
@@ -228,7 +251,9 @@ export function RunPage() {
                   : ""}
               </p>
             </div>
-            <RunReportButton runId={run.id} />
+            {can(me, projectId, "report.view") && (
+              <RunReportButton runId={run.id} />
+            )}
             {canEdit && (
               <Button
                 variant="secondary"
@@ -408,7 +433,7 @@ export function RunPage() {
                 {cases.isFetching ? (
                   <Spinner className="size-3.5" />
                 ) : (
-                  `${cases.data?.total ?? 0} shown`
+                  `${cases.data?.total ?? 0} match`
                 )}
               </span>
             </div>
@@ -425,6 +450,14 @@ export function RunPage() {
               )
             )}
 
+            {/* The bar's space is kept while nothing is ticked, so the rows don't jump down
+                under the pointer when a drag ticks the first one. */}
+            {checked.size === 0 && !run.is_locked && pickable.length > 0 && (
+              <div className="flex min-h-[49px] items-center border-b border-border px-5 py-2 text-xs text-muted">
+                Tick cases to assign them or record a result. Drag across the boxes to tick many, or
+                Shift-click to tick a range.
+              </div>
+            )}
             {checked.size > 0 && !run.is_locked && (
               <BulkBar
                 projectId={projectId}
@@ -447,7 +480,7 @@ export function RunPage() {
                     <tr>
                       <th className="w-10 px-3 py-2">
                         <Checkbox
-                          aria-label="Select all shown"
+                          aria-label="Select all on this page"
                           checked={allChecked}
                           disabled={run.is_locked || pickable.length === 0}
                           onChange={() =>
@@ -469,29 +502,18 @@ export function RunPage() {
                     {items.map((c) => (
                       <tr
                         key={c.id}
+                        {...range.rowProps(c.id)}
                         onClick={() => open(c.id)}
                         className={clsx(
                           "cursor-pointer border-t border-border hover:bg-surface-2",
                           openId === c.id && "bg-brand-soft/60",
                         )}
                       >
-                        <td
-                          className="px-3 py-2"
-                          onClick={(e) => e.stopPropagation()}
-                        >
+                        <td className="cursor-pointer px-3 py-2" {...range.cellProps(c.id)}>
                           <Checkbox
                             aria-label={`Select ${c.key}`}
-                            disabled={run.is_locked || !mayRecord(c)}
                             title={mayRecord(c) ? undefined : `Assigned to ${c.assignee_name ?? "nobody"}: only they or a Lead can record results`}
-                            checked={checked.has(c.id)}
-                            onChange={() =>
-                              setChecked((s) => {
-                                const n = new Set(s);
-                                if (n.has(c.id)) n.delete(c.id);
-                                else n.add(c.id);
-                                return n;
-                              })
-                            }
+                            {...range.checkboxProps(c.id)}
                           />
                         </td>
                         <td className="py-2 font-medium whitespace-nowrap text-muted">
@@ -518,6 +540,17 @@ export function RunPage() {
                 </table>
               )}
             </div>
+            {(cases.data?.total ?? 0) > 0 && (
+              <div className="border-t border-border px-5 py-2">
+                <Pager
+                  total={cases.data?.total ?? 0}
+                  page={page}
+                  pageSize={pageSize}
+                  onPage={setPage}
+                  onPageSize={setPageSize}
+                />
+              </div>
+            )}
           </>
         )}
       </section>

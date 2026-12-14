@@ -8,6 +8,7 @@ from mcp.server.mcpserver import MCPServer
 from mcp.types import ToolAnnotations
 from pydantic import Field
 
+from app.core.richtext import to_rich
 from app.mcp.client import Api
 
 INSTRUCTIONS = """TestHub is a test case management app. You act as the person who owns the API token,
@@ -92,4 +93,8 @@ StepsArg = Annotated[
 
 
 def steps_body(steps: list[dict[str, str]] | None) -> list[dict[str, str]]:
-    return [{"instruction": x.get("instruction", ""), "expected": x.get("expected", "")} for x in steps or []]
+    """Steps as the editor stores them: plain text or light markdown becomes HTML."""
+    return [
+        {"instruction": to_rich(x.get("instruction", "")), "expected": to_rich(x.get("expected", ""))}
+        for x in steps or []
+    ]

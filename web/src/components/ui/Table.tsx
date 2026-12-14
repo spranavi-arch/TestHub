@@ -1,10 +1,20 @@
 import clsx from "clsx";
 import type { HTMLAttributes, ReactNode, TdHTMLAttributes, ThHTMLAttributes } from "react";
 
-export function Table({ children, className }: { children: ReactNode; className?: string }) {
+export function Table({
+  children,
+  className,
+  "aria-label": label,
+}: {
+  children: ReactNode;
+  className?: string;
+  "aria-label"?: string;
+}) {
   return (
     <div className={clsx("overflow-x-auto rounded-lg border border-border bg-surface", className)}>
-      <table className="w-full border-collapse text-sm">{children}</table>
+      <table className="w-full border-collapse text-sm" aria-label={label}>
+        {children}
+      </table>
     </div>
   );
 }

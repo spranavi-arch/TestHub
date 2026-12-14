@@ -5,7 +5,7 @@ import { Link } from "react-router";
 
 import { useOverview } from "../api/hooks";
 import type { Overview as OverviewData } from "../api/types";
-import { Card, CsvLink, RangeToggle } from "../components/charts";
+import { Card, RangeToggle } from "../components/charts";
 import { EmptyState } from "../components/ui/EmptyState";
 import { PageSpinner } from "../components/ui/Spinner";
 import { Table, TD, TH, THead, TR } from "../components/ui/Table";
@@ -129,12 +129,6 @@ function Projects({ data }: { data: OverviewData }) {
     <Card
       title="Projects"
       subtitle={`Results since ${formatDay(data.since)}. Active runs are runs that aren't locked.`}
-      action={
-        <CsvLink
-          href={`/api/v1/overview/export.csv?table=projects&days=${data.days}`}
-          label="Projects"
-        />
-      }
     >
       <div className="overflow-x-auto">
         <Table>
@@ -230,14 +224,6 @@ function People({ data }: { data: OverviewData }) {
     <Card
       title="People"
       subtitle="Results each person recorded in the period, and the cases still waiting for them in active runs."
-      action={
-        rows.length > 0 && (
-          <CsvLink
-            href={`/api/v1/overview/export.csv?table=people&days=${data.days}`}
-            label="People"
-          />
-        )
-      }
     >
       {!rows.length ? (
         <p className="py-6 text-center text-sm text-muted">

@@ -40,6 +40,7 @@ HANDLERS: dict[str, Handler] = {}
 TIME_LIMITS: dict[str, int] = {
     "email.send": 2 * 60,
     "run.report_pdf": 10 * 60,
+    "report.build": 10 * 60,
     "attachments.purge": 30 * 60,
     "cases.import": 60 * 60,
 }
@@ -68,6 +69,7 @@ def handler(kind: str) -> Callable[[Handler], Handler]:
 def _load_handlers() -> None:
     # Modules that register handlers. Imported lazily to avoid import cycles.
     import app.core.notify  # noqa: F401
+    import app.core.reports  # noqa: F401
     import app.core.run_report  # noqa: F401
     import app.routers.admin_data  # noqa: F401
     import app.routers.imports  # noqa: F401

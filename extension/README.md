@@ -5,7 +5,7 @@ A Chrome and Edge side panel for recording test results next to the app being te
 - pick a project and a run, or create a new run;
 - browse the run's suites and sections;
 - tick cases and set a status, with a comment;
-- paste or attach screenshots, taken however you like (Win+Shift+S, Print Screen, any tool).
+- take a screenshot of a tab, window or screen with **Screenshot** (Chrome asks which), or paste or attach one taken however you like.
 
 ## Install (testers)
 

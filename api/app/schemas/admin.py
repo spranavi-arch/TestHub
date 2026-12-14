@@ -98,3 +98,4 @@ class PermissionCatalog(BaseModel):
     areas: list[str]
     actions: list[str]
     permissions: list[str]
+    implies: dict[str, str] = {}  # ticking the key also gives the value

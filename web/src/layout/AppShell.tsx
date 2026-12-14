@@ -14,6 +14,7 @@ import {
   ClipboardList,
   FolderKanban,
   LayoutDashboard,
+  FileBarChart,
   LayoutGrid,
   ListChecks,
   LogOut,
@@ -243,7 +244,7 @@ export function AppShell() {
 
   return (
     <div className="flex h-full">
-      <aside className="flex w-64 shrink-0 flex-col bg-sidebar px-3 py-4 text-sidebar-fg">
+      <aside className="flex min-h-0 w-64 shrink-0 flex-col overflow-y-auto bg-sidebar px-3 py-4 text-sidebar-fg">
         <div className="px-2 pb-5">
           <Logo />
         </div>
@@ -302,6 +303,12 @@ export function AppShell() {
           )) && (
           <SideLink to="/overview" icon={LayoutGrid}>
             Overview
+          </SideLink>
+        )}
+        {(me.user.is_admin ||
+          me.projects.some((p) => p.permissions.includes("report.view"))) && (
+          <SideLink to="/reports" icon={FileBarChart}>
+            Reports
           </SideLink>
         )}
 

@@ -103,8 +103,10 @@ class RunCreate(BaseModel):
     description: Annotated[str, StringConstraints(max_length=5000)] = ""
     deadline: date | None = None
     selection: Selection = Field(default_factory=Selection)
-    assignee_id: uuid.UUID | None = None  # assign every case to one person
+    assignee_id: uuid.UUID | None = None  # assign every case not listed in `assignments` to this person
     plan_id: uuid.UUID | None = None  # add the new run to this test plan
+    # 4F: a person per case, chosen in the wizard's Assign step. Cases must be in the selection.
+    assignments: list["CaseAssignment"] = Field(default_factory=list, max_length=10_000)
 
 
 class RunUpdate(BaseModel):
@@ -113,8 +115,14 @@ class RunUpdate(BaseModel):
     deadline: date | None = None
 
 
+class CaseAssignment(BaseModel):
+    case_id: uuid.UUID
+    assignee_id: uuid.UUID | None  # None = leave unassigned (even when assignee_id is set for the rest)
+
+
 class SelectionPreview(BaseModel):
     count: int
+    case_ids: list[uuid.UUID] = []  # in run order, for the wizard's Assign step
 
 
 class StatusCount(BaseModel):
@@ -245,3 +253,6 @@ class BulkResultItem(BaseModel):
 class BulkResultOut(BaseModel):
     count: int
     results: list[BulkResultItem] = []
+
+
+RunCreate.model_rebuild()

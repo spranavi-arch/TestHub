@@ -8,6 +8,7 @@ from pydantic import Field
 
 from app.mcp import resolve
 from app.mcp.client import Api
+from app.core.richtext import to_rich
 from app.mcp.common import (
     READ, WRITE, Priority, ProjectRef, StepsArg, dump, mcp, steps_body,
 )
@@ -165,7 +166,7 @@ async def create_case(
     body: dict[str, Any] = {
         "section_id": sec["id"],
         "title": title,
-        "preconditions": preconditions,
+        "preconditions": to_rich(preconditions),
         "steps": steps_body(steps),
         "priority": priority,
         "references": references or [],
@@ -210,7 +211,7 @@ async def update_case(
     detail = await api.get(f"/cases/{c['id']}")
     body: dict[str, Any] = {"version_no": detail["version_no"]}
     for name, value in (
-        ("title", title), ("priority", priority), ("preconditions", preconditions),
+        ("title", title), ("priority", priority), ("preconditions", to_rich(preconditions) if preconditions is not None else None),
         ("estimate_minutes", estimate_minutes), ("references", references),
         ("external_id", external_id), ("automation_id", automation_id),
         ("is_automated", automated), ("user_story", user_story),

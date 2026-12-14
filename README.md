@@ -380,6 +380,15 @@ Use devadmin@cloudlex.com and a private window for a person you invite.
 5. As devadmin, turn **Allow Claude (MCP)** off in Admin › Settings. A new connection shows "Claude access is turned off…" with only **Back to …**, and existing connections stop. Turn it back on.
 6. **Admin › API tokens › Connected apps** lists everyone's connections. **Disconnect** stops one, and the audit log shows `oauth.disconnected`.
 
+## Phase 4F: manual check (reports, run assignment, extension)
+
+1. As an admin, open **Reports** in the sidebar. Create a **Project summary** PDF and a **Run report** CSV; each shows *Ready* under *Your recent reports*, and **Download** gives a PDF and a zip.
+2. As a Tester, there is no Reports link, `/reports` says there are none for you, and a run page has no **PDF** button.
+3. Project dashboards and Overview have no download icons.
+4. **New test run › Pick cases**: set *Rows per page* to 25, drag down across several checkboxes, then Shift-click another row. **Next: assign testers**: drag-select a few, *Assign selected to* a tester, then *Assign all unassigned to* yourself. Create: the run shows those assignees and the tester gets one notification.
+5. On a run with more than 25 cases, page through it and drag-select rows to **Assign**.
+6. In the extension, open a case whose steps have lists, bold or a table: they look as on the web. In the result form, **Screenshot** opens Chrome's picker; pick a tab and the picture is added. Cancelling adds nothing.
+
 ## Phase 5C: manual check (browser extension)
 
 Build it first, if `extension/dist` is missing or old:

@@ -82,6 +82,8 @@ export interface PermissionCatalog {
   areas: string[];
   actions: string[];
   permissions: string[];
+  /** Ticking the key also gives the value (Reports › View gives Dashboard › View). */
+  implies?: Record<string, string>;
 }
 
 export interface DirectoryUser {

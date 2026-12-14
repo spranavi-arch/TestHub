@@ -5,7 +5,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.activity import changes, log_activity
-from app.core.permissions import ACTIONS, ALL_PERMISSIONS, AREAS, validate_permissions
+from app.core.permissions import ACTIONS, ALL_PERMISSIONS, AREAS, IMPLIES, validate_permissions
 from app.core.tenancy import get_current_user, get_db, require_admin
 from app.models import ProjectMember, Role, User
 from app.schemas.admin import PermissionCatalog, RoleIn, RoleOut, RoleUpdate
@@ -34,7 +34,7 @@ async def _ensure_name_free(db: AsyncSession, name: str, exclude: uuid.UUID | No
 
 @router.get("/permissions", response_model=PermissionCatalog)
 async def permission_catalog(_: User = Depends(get_current_user)) -> PermissionCatalog:
-    return PermissionCatalog(areas=AREAS, actions=ACTIONS, permissions=ALL_PERMISSIONS)
+    return PermissionCatalog(areas=AREAS, actions=ACTIONS, permissions=ALL_PERMISSIONS, implies=IMPLIES)
 
 
 @router.get("/roles", response_model=list[RoleOut])

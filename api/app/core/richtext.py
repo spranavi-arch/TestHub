@@ -71,3 +71,61 @@ def html_to_plain(html: str) -> str:
 
     text = re.sub(r"<li[^>]*>", "- ", html or "")
     return html_lib.unescape(html_to_text(text))
+
+
+# ---- text that didn't come from the editor (CSV import, Claude/ChatGPT tools) ----
+
+_TAG = re.compile(r"</?(" + "|".join(sorted(TAGS - {"span"})) + r")\b[^>]*>", re.I)
+_BULLET = re.compile(r"^\s*[-*•]\s+")
+_NUMBER = re.compile(r"^\s*\d+[.)]\s+")
+
+
+def looks_like_html(text: str) -> bool:
+    return bool(_TAG.search(text or ""))
+
+
+def _inline(text: str) -> str:
+    import html as html_lib
+
+    s = html_lib.escape(text)
+    s = re.sub(r"`([^`\n]+)`", r"<code>\1</code>", s)
+    s = re.sub(r"\*\*(?=\S)(.+?)(?<=\S)\*\*", r"<strong>\1</strong>", s)
+    s = re.sub(r"(?<![*\w])\*(?=\S)([^*\n]+?)(?<=\S)\*(?![*\w])", r"<em>\1</em>", s)
+    return s
+
+
+def text_to_html(text: str) -> str:
+    """Plain text (with light markdown: lists, **bold**, *italic*, `code`) as editor HTML."""
+    text = (text or "").strip()
+    if not text:
+        return ""
+    out = []
+    for block in (b for b in re.split(r"\n\s*\n", text) if b.strip()):
+        lines = [ln for ln in block.splitlines() if ln.strip()]
+        for kind, rx in (("ul", _BULLET), ("ol", _NUMBER)):
+            if len(lines) > 1 and all(rx.match(ln) for ln in lines):
+                out.append(f"<{kind}>" + "".join(f"<li><p>{_inline(rx.sub('', ln).strip())}</p></li>" for ln in lines) + f"</{kind}>")
+                break
+        else:
+            out.append("<p>" + "<br>".join(_inline(ln.strip()) for ln in lines) + "</p>")
+    return "".join(out)
+
+
+def to_rich(text: str | None) -> str:
+    """HTML stays HTML (cleaned); anything else is treated as text and formatted."""
+    if not text or not text.strip():
+        return ""
+    return clean_html(text) if looks_like_html(text) else clean_html(text_to_html(text))
+
+
+def repair_escaped(value: str | None) -> str | None:
+    """Undo an old import bug: HTML stored as escaped text, e.g. <p>&lt;p&gt;Step&lt;/p&gt;</p>."""
+    import html as html_lib
+
+    if not value or "&lt;" not in value:
+        return value
+    parts = re.findall(r"<p>(.*?)</p>", value, re.S)
+    if not parts or "".join(f"<p>{p}</p>" for p in parts) != value:
+        return value
+    text = "\n\n".join(html_lib.unescape(p.replace("<br>", "\n")) for p in parts)
+    return clean_html(text) if looks_like_html(text) else value

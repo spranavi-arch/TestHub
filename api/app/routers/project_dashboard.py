@@ -10,14 +10,12 @@ from collections import defaultdict
 from datetime import UTC, date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from typing import Literal
 
-from fastapi import APIRouter, Depends, Query, Response
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.cases import case_key
-from app.core.csv_export import csv_response
 from app.core.permissions import Access, require_access
 from app.core.runs import run_key, statuses_by_id
 from app.core.tenancy import get_current_user, get_db
@@ -310,62 +308,3 @@ async def execution_matrix(
         limited=len(found) > MATRIX_ROWS,
         flaky_cases=sum(1 for r in rows.values() if r.flaky),
     )
-
-
-DashboardCard = Literal["daily", "status", "people", "suites", "automation", "matrix"]
-
-
-@router.get("/projects/{project_id}/dashboard/export.csv")
-async def dashboard_csv(
-    card: DashboardCard,
-    days: int = Query(30, ge=1, le=366),
-    runs: int = Query(10, ge=1, le=20),
-    suite_id: uuid.UUID | None = None,
-    failing_only: bool = False,
-    flaky_only: bool = False,
-    access: Access = Depends(require_access("dashboard.view")),
-    user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
-) -> Response:
-    """One dashboard card as CSV, with the same numbers the card shows."""
-    pkey = access.project.key
-    statuses = await statuses_by_id(db)
-    ordered = sorted(statuses.values(), key=lambda s: s.position)
-    name = lambda sid: statuses[sid].name if sid in statuses else ""  # noqa: E731
-    if card == "matrix":
-        m = await execution_matrix(runs, suite_id, failing_only, flaky_only, access, db)
-        return csv_response(
-            f"{pkey}-execution-matrix",
-            ["Case", "Title", "Suite", *[r.key for r in m.runs], "Failures", "Flaky"],
-            ([r.key, r.title, r.suite_name, *[name(c) if c else "" for c in r.cells], r.failures, r.flaky] for r in m.rows),
-        )
-    d = await project_dashboard(days, access, user, db)
-    if card == "daily":
-        by_day = [{c.status_id: c.count for c in day.counts} for day in d.daily]
-        return csv_response(
-            f"{pkey}-results-per-day",
-            ["Date", *[s.name for s in ordered], "Total"],
-            ([day.date.isoformat(), *[counts.get(s.id, 0) for s in ordered], sum(counts.values())]
-             for day, counts in zip(d.daily, by_day, strict=True)),
-        )
-    if card == "status":
-        return csv_response(
-            f"{pkey}-active-runs-by-status", ["Status", "Cases"], ([name(c.status_id), c.count] for c in d.status_breakdown)
-        )
-    if card == "people":
-        return csv_response(
-            f"{pkey}-workload",
-            ["Person", "Assigned", "Completed", "Results", "Estimate (min)", "Time spent (min)"],
-            ([w.name, w.assigned, w.completed, w.results, w.estimate_minutes, w.time_spent_minutes] for w in d.workload),
-        )
-    if card == "suites":
-        return csv_response(
-            f"{pkey}-failure-rate-by-suite",
-            ["Suite", "Failed", "Results", "Failure rate (%)"],
-            ([f.suite_name, f.failed, f.total, f.rate] for f in d.failure_by_suite),
-        )
-    repo = d.repository
-    assert repo is not None
-    rows = [[s.suite_name, s.cases, s.automated, s.cases - s.automated, _pct(s.automated, s.cases)] for s in repo.by_suite]
-    rows.append(["All suites", repo.cases, repo.automated, repo.cases - repo.automated, repo.percent_automated])
-    return csv_response(f"{pkey}-automation", ["Suite", "Cases", "Automated", "Manual", "Automated (%)"], rows)

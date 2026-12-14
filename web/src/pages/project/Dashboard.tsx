@@ -14,7 +14,6 @@ import {
 } from "recharts";
 
 import {
-  matrixParams,
   useExecutionMatrix,
   useIssues,
   useMembers,
@@ -34,7 +33,6 @@ import {
   BarList,
   Card,
   ChartCard,
-  CsvLink,
   RangeToggle,
   StackedStatusBar,
   Stat,
@@ -64,10 +62,6 @@ const PRIORITY_LABELS: Record<string, string> = {
   low: "Low",
 };
 
-/** URL of a project dashboard card's CSV download. */
-function cardCsv(projectId: string, card: string, params: string) {
-  return `/api/v1/projects/${projectId}/dashboard/export.csv?card=${card}&${params}`;
-}
 
 /** The body of /projects/:id. Charts need Dashboard › View; others get a simple overview. */
 export function ProjectDashboardView({
@@ -115,7 +109,6 @@ function FullDashboard({ projectId }: { projectId: string }) {
     );
   const t = data.tiles;
   const range = `last ${days} days`;
-  const csv = (card: string) => cardCsv(projectId, card, `days=${days}`);
   const repo = data.repository;
 
   return (
@@ -161,7 +154,6 @@ function FullDashboard({ projectId }: { projectId: string }) {
         byId={byId}
         list={list}
         range={range}
-        download={csv("daily")}
       />
 
       <div className="grid gap-5 lg:grid-cols-2">
@@ -169,7 +161,6 @@ function FullDashboard({ projectId }: { projectId: string }) {
           title="Status of active runs"
           subtitle="Current status of every case in runs that aren't locked."
           empty={!data.status_breakdown.length && "No active runs."}
-          download={csv("status")}
           chart={
             <div className="space-y-3 py-2">
               <StackedStatusBar
@@ -186,7 +177,6 @@ function FullDashboard({ projectId }: { projectId: string }) {
           title="Failure rate by suite"
           subtitle={`Share of results marked Failed, ${range}.`}
           empty={!data.failure_by_suite.length && `No results in the ${range}.`}
-          download={csv("suites")}
           chart={
             <BarList
               max={100}
@@ -241,7 +231,6 @@ function FullDashboard({ projectId }: { projectId: string }) {
           ]}
           empty="No cases in active runs."
           format={(v) => String(v)}
-          download={csv("people")}
         />
         <PeopleChart
           title="Planned vs actual time"
@@ -255,7 +244,6 @@ function FullDashboard({ projectId }: { projectId: string }) {
           ]}
           empty="No estimates or logged time yet."
           format={(v) => formatMinutes(v) || "0m"}
-          download={csv("people")}
         />
       </div>
 
@@ -263,7 +251,6 @@ function FullDashboard({ projectId }: { projectId: string }) {
         <Repository
           projectId={projectId}
           repo={repo}
-          download={csv("automation")}
         />
       )}
 
@@ -282,13 +269,11 @@ function DailyChart({
   byId,
   list,
   range,
-  download,
 }: {
   data: ProjectDashboard;
   byId: Map<string, ResultStatus>;
   list: ResultStatus[];
   range: string;
-  download: string;
 }) {
   const used = new Set(
     data.daily.flatMap((d) => d.counts.map((c) => c.status_id)),
@@ -308,7 +293,6 @@ function DailyChart({
       title="Results per day"
       subtitle={`Results recorded each day by status, ${range}.`}
       empty={!withResults.length && `No results in the ${range}.`}
-      download={download}
       chart={
         <div
           className="h-64"
@@ -482,7 +466,6 @@ function PeopleChart({
   series,
   empty,
   format,
-  download,
 }: {
   title: string;
   subtitle: string;
@@ -490,7 +473,6 @@ function PeopleChart({
   series: { key: PersonKey; name: string; ref?: boolean }[];
   empty: string;
   format: (v: number) => string;
-  download: string;
 }) {
   const color = (ref?: boolean) =>
     ref ? "var(--color-chart-ref)" : "var(--color-chart-1)";
@@ -499,7 +481,6 @@ function PeopleChart({
       title={title}
       subtitle={subtitle}
       empty={!rows.length && empty}
-      download={download}
       chart={
         <div
           style={{ height: Math.max(140, 48 * rows.length + 48) }}
@@ -629,11 +610,9 @@ function PeopleTooltip({
 function Repository({
   projectId,
   repo,
-  download,
 }: {
   projectId: string;
   repo: RepositoryStats;
-  download: string;
 }) {
   const suites = repo.by_suite.filter((s) => s.cases > 0);
   const pct = (part: number, whole: number) =>
@@ -644,7 +623,6 @@ function Repository({
         title="Automation by suite"
         subtitle={`Share of each suite's test cases marked Automated. ${repo.automated} of ${repo.cases} in all (${repo.percent_automated}%).`}
         empty={!suites.length && "No test cases yet."}
-        download={download}
         chart={
           <BarList
             max={100}
@@ -796,10 +774,6 @@ function Matrix({
             Only flaky cases
             {data ? ` (${data.flaky_cases})` : ""}
           </label>
-          <CsvLink
-            href={cardCsv(projectId, "matrix", matrixParams(params).toString())}
-            label="Execution matrix"
-          />
         </div>
       }
     >

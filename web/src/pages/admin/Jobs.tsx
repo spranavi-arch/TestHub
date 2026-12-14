@@ -12,6 +12,8 @@ const KIND_LABELS: Record<string, string> = {
   "cases.import": "Test case import",
   "email.send": "Email",
   "attachments.purge": "Remove purged files",
+  "run.report_pdf": "Run report PDF",
+  "report.build": "Report",
 };
 
 const STATUS: Record<

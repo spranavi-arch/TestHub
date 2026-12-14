@@ -344,6 +344,9 @@ export interface RunCaseQuery {
   section_id?: string[];
   mine?: boolean;
   q?: string;
+  /** One page (4F): how many rows, and how many to skip. */
+  limit?: number;
+  offset?: number;
 }
 
 export function useRunCases(runId: string, params: RunCaseQuery) {
@@ -353,7 +356,8 @@ export function useRunCases(runId: string, params: RunCaseQuery) {
   for (const s of params.section_id ?? []) search.append("section_id", s);
   if (params.mine) search.set("mine", "true");
   if (params.q) search.set("q", params.q);
-  search.set("limit", "1000");
+  search.set("limit", String(params.limit ?? 1000));
+  if (params.offset) search.set("offset", String(params.offset));
   return useQuery({
     queryKey: keys.runCaseList(runId, { ...params }),
     queryFn: () => api<RunCasePage>(`/runs/${runId}/cases?${search}`),
@@ -658,7 +662,7 @@ export function useExecutionMatrix(
 }
 
 /** Query string shared by the matrix and its CSV download. */
-export function matrixParams(params: {
+function matrixParams(params: {
   suite_id?: string;
   failing_only?: boolean;
   flaky_only?: boolean;

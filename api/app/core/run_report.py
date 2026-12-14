@@ -26,6 +26,7 @@ from app.db import SystemSession
 from app.models import Issue, Job, Organization, Result, ResultIssue, RunCase, User
 
 KIND = "run.report_pdf"
+REPORT_KINDS = (KIND, "report.build")  # every job that leaves a downloadable report (4F adds report.build)
 REPORT_DAYS = 1
 MAX_CASES = 2000
 TEMPLATES = Environment(
@@ -175,12 +176,12 @@ async def build_run_report(db: AsyncSession, job: Job, user: User) -> dict[str, 
 
 
 async def expire_reports(now: datetime | None = None) -> int:
-    """Delete report PDFs older than REPORT_DAYS. The job stays, marked expired. Returns how many."""
+    """Delete report files (PDF, CSV, zip) older than REPORT_DAYS. The job stays, marked expired. Returns how many."""
     cutoff = (now or datetime.now(UTC)) - timedelta(days=REPORT_DAYS)
     async with SystemSession() as s, s.begin():
         jobs = (
             await s.scalars(
-                select(Job).where(Job.kind == KIND, Job.status == "done", Job.finished_at < cutoff).with_for_update()
+                select(Job).where(Job.kind.in_(REPORT_KINDS), Job.status == "done", Job.finished_at < cutoff).with_for_update()
             )
         ).all()
         count = 0

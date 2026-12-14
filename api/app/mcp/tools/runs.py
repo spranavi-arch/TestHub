@@ -9,6 +9,7 @@ from pydantic import Field
 
 from app.mcp import resolve
 from app.mcp.client import Api
+from app.core.richtext import to_rich
 from app.mcp.common import (
     READ, WRITE, OptionalProject, ProjectRef, RunRef, dump, mcp,
 )
@@ -254,7 +255,7 @@ async def edit_result(
     if status:
         body["status_id"] = await resolve.status_id(api, status)
     if comment is not None:
-        body["comment"] = comment
+        body["comment"] = to_rich(comment)
     if time_spent_min is not None:
         body["time_spent_min"] = time_spent_min
     if not body:
@@ -286,7 +287,7 @@ async def add_results(
     extra: dict[str, Any] = {} if time_spent_min is None else {"time_spent_min": time_spent_min}
     if case_keys and len(case_keys) == 1 and not where_status:
         rc = await resolve.run_case(api, r["id"], case_keys[0])
-        await api.post(f"/run-cases/{rc['id']}/results", {"status_id": sid, "comment": comment} | extra)
+        await api.post(f"/run-cases/{rc['id']}/results", {"status_id": sid, "comment": to_rich(comment)} | extra)
         return f"Recorded {await api.status_name(sid)} for {rc['key']} {rc['title']} in {r['key']} {r['name']}."
     if case_keys:
         ids = [(await resolve.run_case(api, r["id"], k))["id"] for k in case_keys]
@@ -297,6 +298,6 @@ async def add_results(
         raise ToolError("Give case keys, or where_status to pick cases by their current status.")
     if not ids:
         raise ToolError("No test cases match.")
-    out = await api.post(f"/runs/{r['id']}/results/bulk", {"run_case_ids": ids, "status_id": sid, "comment": comment} | extra)
+    out = await api.post(f"/runs/{r['id']}/results/bulk", {"run_case_ids": ids, "status_id": sid, "comment": to_rich(comment)} | extra)
     n = out["count"]
     return f"Recorded {await api.status_name(sid)} for {n} test case{'' if n == 1 else 's'} in {r['key']}."

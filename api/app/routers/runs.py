@@ -6,6 +6,7 @@ selection, assigning and locking need Test Run › Edit; deleting needs Test Run
 """
 
 import uuid
+from collections import Counter
 from datetime import UTC, date, datetime
 from zoneinfo import ZoneInfo
 
@@ -272,7 +273,8 @@ async def notify_assigned(db: AsyncSession, user: User, run: TestRun, access: Ac
 async def preview_selection(
     body: Selection, access: Access = Depends(require_access("test_run.edit")), db: AsyncSession = Depends(get_db)
 ) -> SelectionPreview:
-    return SelectionPreview(count=len(await resolve_selection(db, access.project.id, body)))
+    chosen = await resolve_selection(db, access.project.id, body)
+    return SelectionPreview(count=len(chosen), case_ids=[case_id for case_id, _ in chosen])
 
 
 @router.get("/projects/{project_id}/assignees", response_model=list[AssigneeOut])
@@ -320,10 +322,17 @@ async def create_run(
 ) -> RunOut:
     check_deadline(user, body.deadline)
     await check_assignee(db, access.project.id, body.assignee_id)
+    per_case = {a.case_id: a.assignee_id for a in body.assignments}
+    for person in {p for p in per_case.values() if p}:
+        await check_assignee(db, access.project.id, person)
     plan = await plan_for_new_run(db, access.project.id, body.plan_id)
     chosen = await resolve_selection(db, access.project.id, body.selection)
     if not chosen:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "No test cases match this selection")
+    if set(per_case) - {case_id for case_id, _ in chosen}:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, "Some assigned test cases aren't in this run's selection"
+        )
     run = TestRun(
         id=uuid.uuid4(), org_id=user.org_id, project_id=access.project.id,
         number=await next_number(db, user.org_id, "run", scope_id=access.project.id),
@@ -335,16 +344,19 @@ async def create_run(
     db.add(run)
     await db.flush()
     untested = await untested_status_id(db)
+    who = {case_id: per_case.get(case_id, body.assignee_id) for case_id, _ in chosen}
     db.add_all(
         RunCase(
             org_id=user.org_id, run_id=run.id, case_id=case_id, case_version_id=version_id,
-            assignee_id=body.assignee_id, status_id=untested, position=i,
+            assignee_id=who[case_id], status_id=untested, position=i,
         )
         for i, (case_id, version_id) in enumerate(chosen, start=1)
     )
     await db.flush()
-    await _log(db, user, access.project.id, "run.created", run, {"cases": len(chosen)})
-    await notify_assigned(db, user, run, access, body.assignee_id, len(chosen))
+    counts = Counter(p for p in who.values() if p)
+    await _log(db, user, access.project.id, "run.created", run, {"cases": len(chosen), "assigned": sum(counts.values())})
+    for person, count in counts.items():  # one notification per person, with their own count
+        await notify_assigned(db, user, run, access, person, count)
     return await _summary(db, run, access)
 
 

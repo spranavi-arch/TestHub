@@ -193,6 +193,7 @@ LEFT_OUT = {
     "POST /me/notifications/read": "notification settings",
     "PATCH /org/onboarding": "onboarding",
     "POST /runs/{run_id}/report": "a PDF file for people; Claude reads a run with get or run_status",
+    "POST /reports": "a file for people; Claude reads the same numbers with project_summary and compare_projects",
 }
 
 
@@ -413,7 +414,7 @@ async def test_suites_sections_and_cases(client, proj):  # noqa: F811
         assert not err and text.startswith("Created MM-4 Create a task in Matter Manager copy / Smoke"), text
         copy = await call_json(c, "get", key="MM-4")
         assert copy["custom_fields"] == {"Browser": "Chrome"} and copy["references"] == ["JIRA-7"]
-        assert copy["estimate_minutes"] == 5 and copy["steps"][0]["expected"] == "The list shows"
+        assert copy["estimate_minutes"] == 5 and copy["steps"][0]["expected"] == "<p>The list shows</p>"
         assert copy["automated"] is True and copy["user_story"] == "STORY-12"
         auto = await call_json(c, "search_cases", project="MM", automated=True)
         assert [x["key"] for x in auto["cases"]] == ["MM-4"]
@@ -457,7 +458,7 @@ async def test_run_tools(client, proj):  # noqa: F811
         err, text = await call(c, "edit_result", run="MM-R1", case_key="MM-3", status="Failed", comment="Actually wrong total")
         assert not err, text
         rc = await call_json(c, "get_run_case", run="MM-R1", case_key="MM-3")
-        assert rc["status"] == "Failed" and rc["results"][0]["comment"] == "Actually wrong total"
+        assert rc["status"] == "Failed" and rc["results"][0]["comment"] == "<p>Actually wrong total</p>"
 
         assert not (await call(c, "lock_run", run="MM-R1"))[0]
         err, text = await call(c, "add_results", run="MM-R1", case_keys=["MM-1"], status="Failed")

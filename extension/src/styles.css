@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "./richtext.css";
 
 /* The same tokens as the web app (web/src/index.css); dark follows the system setting. */
 @custom-variant dark (&:where(.dark, .dark *));
@@ -65,20 +66,7 @@ body {
   font-size: 13px;
 }
 
-/* Results and steps arrive as sanitised HTML from the API. */
-.rich p {
-  margin: 0 0 0.35rem;
-}
-.rich ul,
-.rich ol {
-  margin: 0 0 0.35rem 1.1rem;
-}
-.rich img {
-  max-width: 100%;
-}
-
-/* @mentions in result comments */
-.rich span[data-type="mention"] {
-  color: var(--color-brand);
-  font-weight: 500;
+/* Steps, preconditions and comments: the web app's rules (a copy of web/src/richtext.css). */
+.rt {
+  font-size: inherit;
 }

@@ -7,13 +7,11 @@ and days are counted in the viewer's time zone.
 import uuid
 from collections import defaultdict
 from datetime import UTC, datetime, timedelta
-from typing import Literal
 
-from fastapi import APIRouter, Depends, Query, Response
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.csv_export import csv_response
 from app.core.permissions import projects_with_permissions
 from app.core.runs import statuses_by_id
 from app.core.tenancy import get_current_user, get_db
@@ -30,11 +28,16 @@ async def overview(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> OverviewOut:
+    return await overview_for(days, user, db, "dashboard.view")
+
+
+async def overview_for(days: int, user: User, db: AsyncSession, permission: str) -> OverviewOut:
+    """The overview over the projects where the user has `permission` (Dashboard or, for reports, Reports › View)."""
     zone = _zone(user)
     today = datetime.now(zone).date()
     since = today - timedelta(days=days - 1)
     since_at = datetime.combine(since, datetime.min.time(), tzinfo=zone).astimezone(UTC)
-    projects = [p for p, perms in await projects_with_permissions(db, user) if "dashboard.view" in perms]
+    projects = [p for p, perms in await projects_with_permissions(db, user) if permission in perms]
     if not projects:
         return OverviewOut(days=days, since=since, projects=[], people=[])
     pids = [p.id for p in projects]
@@ -143,29 +146,3 @@ async def overview(
     ]
     person_rows.sort(key=lambda r: (-r.remaining, -r.results, r.name.lower()))
     return OverviewOut(days=days, since=since, projects=rows, people=person_rows)
-
-
-@router.get("/overview/export.csv")
-async def overview_csv(
-    table: Literal["projects", "people"],
-    days: int = Query(30, ge=1, le=366),
-    user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
-) -> Response:
-    o = await overview(days, user, db)
-    if table == "people":
-        return csv_response(
-            f"people-last-{days}-days",
-            ["Person", "Results", "Remaining cases", "Remaining estimate (min)", "Projects"],
-            ([r.name, r.results, r.remaining, r.remaining_estimate_minutes, r.projects] for r in o.people),
-        )
-    return csv_response(
-        f"projects-last-{days}-days",
-        ["Key", "Project", "Cases", "Automated", "Automated (%)", "Active runs", "Overdue runs", "Results", "Passed",
-         "Failed", "Passed (%)", "Open issues"],
-        (
-            [r.key, r.name, r.cases, r.automated, r.percent_automated, r.active_runs, r.overdue_runs, r.results,
-             r.passed, r.failed, r.percent_passed, r.open_issues]
-            for r in o.projects
-        ),
-    )

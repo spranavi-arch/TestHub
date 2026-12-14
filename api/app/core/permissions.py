@@ -21,22 +21,35 @@ T = TypeVar("T")
 
 AREAS = ["project", "test_case", "test_run", "dashboard", "issue", "requirement", "report"]
 ACTIONS = ["view", "edit", "delete"]
-ALL_PERMISSIONS = [f"{area}.{action}" for area in AREAS for action in ACTIONS]
+# Reports (4F) are created and downloaded, never edited: only View exists there.
+VIEW_ONLY_AREAS = {"report"}
+ALL_PERMISSIONS = [
+    f"{area}.{action}" for area in AREAS for action in ACTIONS if action == "view" or area not in VIEW_ONLY_AREAS
+]
+# Names an older catalog had; dropped quietly when a role is saved.
+RETIRED_PERMISSIONS = {"report.edit", "report.delete"}
+# A permission that needs another to make sense: reports show dashboard numbers.
+IMPLIES = {"report.view": "dashboard.view"}
 
 # Roles seeded for every new organization.
-# Testers can report bugs (Issues › View and Edit), added in Phase 2B.
+# Testers can report bugs (Issues â€º View and Edit), added in Phase 2B.
 TESTER_PERMISSIONS = ["project.view", "test_case.view", "test_run.view", "issue.view", "issue.edit"]
-LEAD_PERMISSIONS = [f"{area}.{action}" for area in AREAS for action in ("view", "edit")]
+# Reports are admin-only by default (4F): Lead gets View and Edit everywhere else.
+LEAD_PERMISSIONS = [
+    f"{area}.{action}" for area in AREAS if area not in VIEW_ONLY_AREAS for action in ("view", "edit")
+]
 SEED_ROLES = {"Tester": TESTER_PERMISSIONS, "Lead": LEAD_PERMISSIONS}
 
 
 def validate_permissions(perms: list[str]) -> list[str]:
+    perms = [p for p in perms if p not in RETIRED_PERMISSIONS]
     unknown = sorted(set(perms) - set(ALL_PERMISSIONS))
     if unknown:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"Unknown permissions: {', '.join(unknown)}")
     wanted = set(perms)
     # Editing or deleting in an area means you can see it: add the area's View.
     wanted |= {f"{p.split('.')[0]}.view" for p in perms if not p.endswith(".view")}
+    wanted |= {IMPLIES[p] for p in wanted if p in IMPLIES}
     # Keep catalog order; drop duplicates.
     return [p for p in ALL_PERMISSIONS if p in wanted]
 

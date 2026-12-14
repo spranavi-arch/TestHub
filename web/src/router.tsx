@@ -21,6 +21,7 @@ import { ForgotPassword } from "./pages/auth/ForgotPassword";
 import { ResetPassword } from "./pages/auth/ResetPassword";
 import { MyWork } from "./pages/MyWork";
 import { Overview } from "./pages/Overview";
+import { Reports } from "./pages/Reports";
 import { Welcome } from "./pages/onboarding/Welcome";
 import { Profile } from "./pages/Profile";
 import { TestCases } from "./pages/cases/TestCases";
@@ -74,6 +75,7 @@ export const router = createBrowserRouter([
       { path: "my-work", element: <MyWork /> },
       { path: "projects", element: <Projects /> },
       { path: "overview", element: <Overview /> },
+      { path: "reports", element: <Reports /> },
       { path: "projects/:projectId", element: <ProjectHome /> },
       { path: "projects/:projectId/cases", element: <TestCases /> },
       { path: "projects/:projectId/runs", element: <TestRuns key="runs" /> },

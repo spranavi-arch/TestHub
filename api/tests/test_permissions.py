@@ -120,6 +120,10 @@ async def test_role_rules(world):
 
 async def test_edit_or_delete_implies_view(world):
     admin = world[0]["admin"]
-    r = await admin.post(f"{API}/admin/roles", json={"name": "Runner", "permissions": ["test_run.edit", "report.delete"]})
+    r = await admin.post(f"{API}/admin/roles", json={"name": "Runner", "permissions": ["test_run.edit", "issue.delete"]})
     assert r.status_code == 201
-    assert set(r.json()["permissions"]) == {"test_run.view", "test_run.edit", "report.view", "report.delete"}
+    assert set(r.json()["permissions"]) == {"test_run.view", "test_run.edit", "issue.view", "issue.delete"}
+    # Reports are view-only: the retired report.edit/delete are dropped, and Reports › View brings Dashboard › View.
+    r = await admin.post(f"{API}/admin/roles", json={"name": "Reporter", "permissions": ["report.view", "report.delete"]})
+    assert r.status_code == 201
+    assert set(r.json()["permissions"]) == {"report.view", "dashboard.view"}

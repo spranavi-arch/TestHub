@@ -5,6 +5,7 @@ import json
 import pytest
 
 from app.core.csv_import import build_cases, guess_mapping, parse_estimate, parse_priority, read_csv
+from app.core.richtext import repair_escaped, to_rich
 from tests.helpers import API, add_user, create_project, role_ids, signup
 
 ONE_ROW_PER_STEP = (
@@ -62,6 +63,28 @@ def test_numbered_cells_and_semicolons():
     assert [s["instruction"] for s in cases[0].steps] == ["<p>Open login</p>", "<p>Enter password</p>", "<p>Submit</p>"]
     assert cases[0].steps[2]["expected"] == "<p>Dashboard opens</p>"
     assert cases[0].suite == "Imported" and cases[0].section == "General"
+
+
+def test_html_cells_keep_their_formatting():
+    """4F: a CSV exported from another tool as HTML keeps its formatting instead of showing tags."""
+    text = 'Title,Preconditions,Steps,Expected\nLogin,"<p>Signed <b>out</b></p>","<p>Go to <strong>Login</strong></p>","x < y"\n'
+    parsed = read_csv(text.encode())
+    cases, errors = build_cases(parsed, guess_mapping(parsed.headers), {})
+    assert errors == []
+    assert cases[0].preconditions == "<p>Signed <b>out</b></p>"
+    assert cases[0].steps[0] == {"instruction": "<p>Go to <strong>Login</strong></p>", "expected": "<p>x &lt; y</p>"}
+
+
+def test_text_from_tools_becomes_editor_html():
+    assert to_rich("1. Go to Tasks\n2. Click **New**") == "<ol><li><p>Go to Tasks</p></li><li><p>Click <strong>New</strong></p></li></ol>"
+    assert to_rich("Open it\nthen `save`") == "<p>Open it<br>then <code>save</code></p>"
+    assert to_rich("<p>Kept <em>as is</em></p>") == "<p>Kept <em>as is</em></p>"
+    assert to_rich("<script>x</script> 2 < 3") == "<p>&lt;script&gt;x&lt;/script&gt; 2 &lt; 3</p>"
+    assert to_rich("  ") == ""
+    # The repair for text imported before the fix.
+    assert repair_escaped("<p>&lt;p&gt;Step&lt;/p&gt;</p>") == "<p>Step</p>"
+    assert repair_escaped("<p>x &lt; y</p>") == "<p>x &lt; y</p>"
+    assert repair_escaped("<p>a</p>") == "<p>a</p>"
 
 
 @pytest.mark.parametrize("raw,expected", [("P0", "critical"), ("Major", "high"), ("normal", "medium"), ("trivial", "low"), ("soon", None)])

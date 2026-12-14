@@ -1,8 +1,5 @@
-"""4C: the all-projects overview, the dashboard's repository block and flaky flag, CSV downloads,
-and the uncovered-requirements filter."""
-
-import csv
-import io
+"""4C: the all-projects overview, the dashboard's repository block and flaky flag, and the
+uncovered-requirements filter. (The CSV downloads moved to Reports in 4F: test_reports.py.)"""
 
 from sqlalchemy import text
 
@@ -11,13 +8,6 @@ from tests.test_repository import make_case, make_section, make_suite
 from tests.test_runs import add_result, make_run, proj, run_cases, statuses  # noqa: F401 - fixture
 
 __all__ = ["proj"]
-
-
-def read_csv(r) -> list[list[str]]:
-    assert r.status_code == 200, r.text
-    assert r.headers["content-type"].startswith("text/csv")
-    assert "attachment" in r.headers["content-disposition"]
-    return list(csv.reader(io.StringIO(r.text.lstrip("﻿"))))
 
 
 async def overview(client, **params):
@@ -63,11 +53,6 @@ async def test_overview_numbers(client, proj, owner_engine):  # noqa: F811
     d = (await client.get(f"{API}/projects/{pid}/dashboard", params={"days": 7})).json()["tiles"]
     assert (d["results"], d["percent_passed"], d["open_issues"], d["overdue_runs"]) == (2, 50, 1, 1)
 
-    rows = read_csv(await client.get(f"{API}/overview/export.csv", params={"table": "projects", "days": 7}))
-    assert rows[0][:3] == ["Key", "Project", "Cases"] and rows[1][:5] == ["MM", "Matter Manager", "3", "1", "33"]
-    assert rows[2][-2] == ""  # no results -> blank pass rate
-    people = read_csv(await client.get(f"{API}/overview/export.csv", params={"table": "people"}))
-    assert people[1][0] == "Admin A" and people[1][2] == "1"
 
 
 async def test_overview_only_covers_projects_with_dashboard_view(client, proj, make_client):  # noqa: F811
@@ -122,9 +107,6 @@ async def test_repository_block(client, proj, make_client):  # noqa: F811
     assert sum(x["count"] for x in repo["by_type"]) == 3
     assert (repo["requirements"], repo["uncovered_requirements"]) == (3, 1)
 
-    rows = read_csv(await client.get(f"{API}/projects/{pid}/dashboard/export.csv", params={"card": "automation"}))
-    assert rows == [["Suite", "Cases", "Automated", "Manual", "Automated (%)"], ["Tasks", "2", "1", "1", "50"],
-                    ["Billing", "1", "1", "0", "100"], ["All suites", "3", "2", "1", "67"]]
 
     # The uncovered filter on the requirements list.
     rs = (await client.get(f"{API}/projects/{pid}/requirements", params={"uncovered": True})).json()
@@ -142,7 +124,7 @@ async def test_repository_block(client, proj, make_client):  # noqa: F811
     assert seen["cases"] == 3 and seen["requirements"] is None and seen["uncovered_requirements"] is None
 
 
-async def test_flaky_and_card_downloads(client, proj, make_client):  # noqa: F811
+async def test_flaky_flag(client, proj, make_client):  # noqa: F811
     pid, s = proj["pid"], await statuses(client)
     for status in ("failed", "passed", "failed"):
         run = await make_run(client, pid, name=f"Run {status}")
@@ -154,29 +136,3 @@ async def test_flaky_and_card_downloads(client, proj, make_client):  # noqa: F81
     assert flags == {"Create a task": True, "Send invoice": False, "Edit a task": False} and m["flaky_cases"] == 1
     only = (await client.get(f"{API}/projects/{pid}/dashboard/matrix", params={"flaky_only": True})).json()
     assert [r["title"] for r in only["rows"]] == ["Create a task"]
-
-    rows = read_csv(await client.get(f"{API}/projects/{pid}/dashboard/export.csv", params={"card": "matrix", "flaky_only": True}))
-    assert rows[0] == ["Case", "Title", "Suite", "MM-R1", "MM-R2", "MM-R3", "Failures", "Flaky"]
-    assert rows[1] == ["MM-1", "Create a task", "Tasks", "Failed", "Passed", "Failed", "2", "Yes"]
-    daily = read_csv(await client.get(f"{API}/projects/{pid}/dashboard/export.csv", params={"card": "daily", "days": 7}))
-    assert daily[0] == ["Date", "Passed", "Failed", "Blocked", "Retest", "Untested", "Total"]
-    assert len(daily) == 8 and daily[-1][1:3] == ["1", "5"] and daily[-1][-1] == "6"
-    for card in ("status", "people", "suites"):
-        assert len(read_csv(await client.get(f"{API}/projects/{pid}/dashboard/export.csv", params={"card": card}))) > 1
-    assert (await client.get(f"{API}/projects/{pid}/dashboard/export.csv", params={"card": "nope"})).status_code == 422
-
-    for card in ("sections", "people", "burndown", "suites"):
-        assert len(read_csv(await client.get(f"{API}/runs/{run['id']}/dashboard/export.csv", params={"card": card}))) > 1
-
-    # A Tester (no Dashboard › View) can't download project cards.
-    roles = await role_ids(client)
-    tess = make_client()
-    await add_user(client, tess, "Tess Tester", [(pid, roles["Tester"])])
-    r = await tess.get(f"{API}/projects/{pid}/dashboard/export.csv", params={"card": "daily"})
-    assert r.status_code == 403
-
-
-async def test_csv_cells_cannot_run_formulas(client, proj):  # noqa: F811
-    await create_project(client, key="EV", name="=HYPERLINK(\"http://x\")")
-    rows = read_csv(await client.get(f"{API}/overview/export.csv", params={"table": "projects"}))
-    assert any(r[1].startswith("'=") for r in rows[1:])
