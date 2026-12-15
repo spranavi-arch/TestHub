@@ -159,7 +159,7 @@
 {% else %}<p class="muted">No failed or blocked cases{{ " assigned to you" if only_mine }}.</p>{% endif %}
 
 <h2 class="new-page">All cases{{ " assigned to you" if only_mine }}</h2>
-{% if cases_capped %}<p class="muted">Only the first {{ cases|length }} cases are listed. The full list is in the app.</p>{% endif %}
+{% if cases_capped %}<p class="muted">Only the first {{ cases|length }} cases are listed. The full list is in the app and in the CSV version of the run report.</p>{% endif %}
 <table>
   <thead><tr><th>Case</th><th>Suite / section</th><th>Assignee</th><th>Status</th><th>Last result</th></tr></thead>
   <tbody>

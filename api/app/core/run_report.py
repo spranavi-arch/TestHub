@@ -28,7 +28,7 @@ from app.models import Issue, Job, Organization, Result, ResultIssue, RunCase, U
 KIND = "run.report_pdf"
 REPORT_KINDS = (KIND, "report.build")  # every job that leaves a downloadable report (4F adds report.build)
 REPORT_DAYS = 1
-MAX_CASES = 2000
+MAX_CASES = 500  # the PDF is laid out in memory; more ran the 0.5 GB worker out of memory (5D-L)
 TEMPLATES = Environment(
     loader=FileSystemLoader(Path(__file__).resolve().parent.parent / "templates"),
     autoescape=select_autoescape(["html"]),
@@ -63,8 +63,9 @@ def _burndown_svg(points: list, width: int = 640, height: int = 170) -> dict | N
     }
 
 
-async def collect(db: AsyncSession, user: User, run_id: uuid.UUID) -> dict[str, Any]:
-    """Everything the report shows. Raises HTTPException (404/403) if the user can't see the run."""
+async def collect(db: AsyncSession, user: User, run_id: uuid.UUID, max_cases: int = MAX_CASES) -> dict[str, Any]:
+    """Everything the report shows. Raises HTTPException (404/403) if the user can't see the run.
+    max_cases: the PDF lists at most MAX_CASES; the CSV can list more."""
     from app.routers.dashboard import run_dashboard  # routers import core, not the other way round
     from app.routers.project_dashboard import _zone
     from app.routers.runs import _run_case_out, _run_case_query, load_run
@@ -78,8 +79,8 @@ async def collect(db: AsyncSession, user: User, run_id: uuid.UUID) -> dict[str, 
     query = _run_case_query().where(RunCase.run_id == run.id)
     if not access.can("test_case.view"):  # rule 6
         query = query.where(RunCase.assignee_id == user.id)
-    rows = (await db.execute(query.order_by(RunCase.position).limit(MAX_CASES + 1))).all()
-    cases = [_run_case_out(r, access.project.key) for r in rows[:MAX_CASES]]
+    rows = (await db.execute(query.order_by(RunCase.position).limit(max_cases + 1))).all()
+    cases = [_run_case_out(r, access.project.key) for r in rows[:max_cases]]
 
     # Failed and blocked cases, with their latest result's comment and linked issues.
     trouble = [c for c in cases if statuses[c.status_id].system_key in ("failed", "blocked")]
@@ -142,7 +143,7 @@ async def collect(db: AsyncSession, user: User, run_id: uuid.UUID) -> dict[str, 
         "can_see_time": dash.can_see_everyones_time,
         "failures": failures,
         "cases": cases,
-        "cases_capped": len(rows) > MAX_CASES,
+        "cases_capped": len(rows) > max_cases,
         "only_mine": not access.can("test_case.view"),
         "zone": zone,
         "minutes": _minutes,

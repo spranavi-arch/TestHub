@@ -12,6 +12,7 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.cache import cached, in_tenant
 from app.core.permissions import projects_with_permissions
 from app.core.runs import statuses_by_id
 from app.core.tenancy import get_current_user, get_db
@@ -32,14 +33,24 @@ async def overview(
 
 
 async def overview_for(days: int, user: User, db: AsyncSession, permission: str) -> OverviewOut:
-    """The overview over the projects where the user has `permission` (Dashboard or, for reports, Reports › View)."""
+    """The overview over the projects where the user has `permission` (Dashboard or, for reports, Reports › View).
+    Kept for up to a minute (app.core.cache) for everyone who sees the same projects in the same time zone."""
     zone = _zone(user)
+    projects = [p for p, perms in await projects_with_permissions(db, user) if permission in perms]
+    if not projects:
+        today = datetime.now(zone).date()
+        return OverviewOut(days=days, since=today - timedelta(days=days - 1), projects=[], people=[])
+    key = ("overview", tuple(sorted(str(p.id) for p in projects)), days, str(zone))
+    return await cached(
+        key, lambda: _overview(days, zone, projects, db),
+        refresh=lambda: in_tenant(user.org_id, user.id, lambda s: _overview(days, zone, projects, s)),
+    )
+
+
+async def _overview(days: int, zone, projects: list, db: AsyncSession) -> OverviewOut:
     today = datetime.now(zone).date()
     since = today - timedelta(days=days - 1)
     since_at = datetime.combine(since, datetime.min.time(), tzinfo=zone).astimezone(UTC)
-    projects = [p for p, perms in await projects_with_permissions(db, user) if permission in perms]
-    if not projects:
-        return OverviewOut(days=days, since=since, projects=[], people=[])
     pids = [p.id for p in projects]
     statuses = await statuses_by_id(db)
     final = [sid for sid, s in statuses.items() if s.is_final]
@@ -76,16 +87,15 @@ async def overview_for(days: int, user: User, db: AsyncSession, permission: str)
         for pid, n, p, f in (
             await db.execute(
                 select(
-                    TestRun.project_id,
+                    Result.project_id,
                     func.count(),
                     func.count().filter(Result.status_id.in_(passed)),
                     func.count().filter(Result.status_id.in_(failed)),
                 )
                 .select_from(Result)
-                .join(RunCase, RunCase.id == Result.run_case_id)
-                .join(TestRun, TestRun.id == RunCase.run_id)
-                .where(*live_run, Result.created_at >= since_at)
-                .group_by(TestRun.project_id)
+                .join(TestRun, TestRun.id == Result.run_id)
+                .where(Result.project_id.in_(pids), TestRun.deleted_at.is_(None), Result.created_at >= since_at)
+                .group_by(Result.project_id)
             )
         ).all()
     }
@@ -115,11 +125,13 @@ async def overview_for(days: int, user: User, db: AsyncSession, permission: str)
     people: dict[uuid.UUID, dict] = defaultdict(lambda: {"results": 0, "remaining": 0, "estimate": 0, "projects": set()})
     for uid, pid, n in (
         await db.execute(
-            select(Result.created_by, TestRun.project_id, func.count())
-            .join(RunCase, RunCase.id == Result.run_case_id)
-            .join(TestRun, TestRun.id == RunCase.run_id)
-            .where(*live_run, Result.created_at >= since_at, Result.created_by.is_not(None))
-            .group_by(Result.created_by, TestRun.project_id)
+            select(Result.created_by, Result.project_id, func.count())
+            .join(TestRun, TestRun.id == Result.run_id)
+            .where(
+                Result.project_id.in_(pids), TestRun.deleted_at.is_(None), Result.created_at >= since_at,
+                Result.created_by.is_not(None),
+            )
+            .group_by(Result.created_by, Result.project_id)
         )
     ).all():
         people[uid]["results"] += n

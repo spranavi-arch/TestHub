@@ -30,3 +30,7 @@ PROJECT_GUIDE.md
 # Browser extension builds (5C): made by `npm run zip`, never committed
 extension/*.zip
 web/public/extension/
+
+# Load test (5D-L): results and downloaded wheels stay local
+scripts/loadtest/out/
+scripts/loadtest/wheels/

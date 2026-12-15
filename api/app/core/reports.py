@@ -71,6 +71,9 @@ REQUIREMENT_STATUS_LABELS = {
     "blocked": "Blocked",
 }
 MAX_ROWS = 20_000  # per table; a PDF this long is already more than anyone reads
+# PDFs are laid out in memory, about 0.25 MB per table row: 2,000 rows ran the worker (0.5 GB in
+# Azure) out of memory in the load test (5D-L). The CSV of the same report keeps every row.
+PDF_MAX_ROWS = 500
 
 
 class ReportRequest(BaseModel):
@@ -159,7 +162,8 @@ async def check_request(db: AsyncSession, user: User, req: ReportRequest) -> uui
 
 
 async def run_report(db: AsyncSession, user: User, req: ReportRequest) -> Report:
-    data = await collect(db, user, req.run_id)
+    """The run report's tables (the CSV; the PDF is drawn from the run report template)."""
+    data = await collect(db, user, req.run_id, max_cases=MAX_ROWS)
     s, statuses = data["run"], data["statuses"]
     minutes = data["minutes"]
     ordered = sorted(statuses.values(), key=lambda x: x.position)
@@ -200,7 +204,7 @@ async def run_report(db: AsyncSession, user: User, req: ReportRequest) -> Report
     if data["only_mine"]:
         report.notes.append("Only your own cases: you can't see this project's test cases.")
     if data["cases_capped"]:
-        report.notes.append("The case list stops at 2,000 cases.")
+        report.notes.append(f"The case list stops at {MAX_ROWS:,} cases.")
     return report
 
 
@@ -263,7 +267,7 @@ async def execution_history(db: AsyncSession, user: User, req: ReportRequest) ->
     from app.routers.project_dashboard import execution_matrix
 
     access = await project_access(db, user, req.project_id)
-    m = await execution_matrix(req.runs, req.suite_id, req.failing_only, req.flaky_only, access, db)
+    m = await execution_matrix(req.runs, req.suite_id, req.failing_only, req.flaky_only, access, user, db)
     statuses = await statuses_by_id(db)
     name = lambda sid: statuses[sid].name if sid in statuses else ""  # noqa: E731
     p = access.project
@@ -507,6 +511,9 @@ async def build_report(db: AsyncSession, job: Job, user: User) -> dict[str, Any]
             if req.format == "csv":
                 content, filename, mime = to_csv_file(report, now.date().isoformat())
             else:
+                for t in report.tables:
+                    if len(t.rows) > PDF_MAX_ROWS:
+                        t.rows, t.truncated = t.rows[:PDF_MAX_ROWS], True
                 org = await db.get(Organization, user.org_id)
                 html = render_report_html(report, org.name if org else "", user.name, now)
                 content = await asyncio.to_thread(render_pdf, html)

@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.activity import log_activity
 from app.core.keys import next_number
 from app.core.permissions import Access, load_for, require_access
-from app.core.runs import resolve_selection, statuses_by_id, untested_status_id
+from app.core.runs import insert_run_cases, resolve_selection, statuses_by_id, untested_status_id
 from app.core.tenancy import get_current_user, get_db
 from app.core.tracking import check_plan_capacity, plan_key
 from app.models import RunCase, TestCase, TestPlan, TestRun, User
@@ -251,13 +251,13 @@ async def duplicate_plan(
         )
         db.add(run)
         await db.flush()
-        db.add_all(
-            RunCase(
+        await insert_run_cases(db, [
+            dict(
                 org_id=user.org_id, run_id=run.id, case_id=case_id, case_version_id=version_id,
                 assignee_id=assignees.get(case_id), status_id=untested, position=i,
             )
             for i, (case_id, version_id) in enumerate(chosen, start=1)
-        )
+        ])
         await log_activity(
             db, org_id=user.org_id, actor_id=user.id, action="run.created", entity_type="test_run", entity_id=run.id,
             project_id=source.project_id, diff={"number": run.number, "name": run.name, "cases": len(chosen)},

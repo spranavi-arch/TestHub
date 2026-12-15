@@ -57,7 +57,7 @@
   {% endfor %}
   </tbody>
 </table>
-{% if t.truncated %}<p class="note">Only the first {{ t.rows|length }} rows are shown.</p>{% endif %}
+{% if t.truncated %}<p class="note">Only the first {{ t.rows|length }} rows are shown. The CSV version of this report has every row.</p>{% endif %}
 {% else %}
 <p class="muted">Nothing to show.</p>
 {% endif %}

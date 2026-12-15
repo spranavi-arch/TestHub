@@ -12,6 +12,7 @@ from pathlib import Path
 os.environ["DATABASE_URL_OWNER"] = os.environ["TEST_DATABASE_URL_OWNER"]
 os.environ["DATABASE_URL_APP"] = os.environ["TEST_DATABASE_URL_APP"]
 os.environ["DB_DISABLE_POOL"] = "true"
+os.environ["DASHBOARD_CACHE_SECONDS"] = "0"  # tests check numbers right after changing data
 os.environ["STORAGE_CONTAINER"] = "attachments-test"
 # Inside Docker the browser-facing address (localhost:10000) is unreachable; use the service name.
 os.environ["BLOB_PUBLIC_ENDPOINT"] = "http://azurite:10000/devstoreaccount1"

@@ -161,7 +161,7 @@ async def _run_extras(db: AsyncSession, run: TestRun, access, statuses) -> dict:
     ]
     # Failure rate per suite: failed cases among cases that have a result (current status not Untested).
     failures = failure_rates(
-        (suite_id, suite_name, keys.get(status_id))
+        (suite_id, suite_name, keys.get(status_id), 1)
         for status_id, _s, _n, suite_id, suite_name, _p, _q in cases
         if keys.get(status_id) != "untested"
     )

@@ -15,6 +15,8 @@ the job, so a stuck job keeps the app awake for at most its limit, never indefin
 """
 
 import asyncio
+import ctypes
+import gc
 import logging
 import traceback
 import urllib.request
@@ -170,7 +172,18 @@ async def run_job(job: Job) -> None:
         return
     finally:
         companion.cancel()
+        _release_memory()
     await _finish(job.id, "done", result=result)
+
+
+def _release_memory() -> None:
+    """Give memory a big job used back to the system, so the next job starts small (the worker
+    has 0.5 GB in Azure; Python keeps freed memory otherwise, load test 5D-L)."""
+    gc.collect()
+    try:
+        ctypes.CDLL("libc.so.6").malloc_trim(0)
+    except (OSError, AttributeError):  # not glibc (macOS, Windows): nothing to trim
+        pass
 
 
 async def run_pending_jobs(limit: int = 100) -> int:

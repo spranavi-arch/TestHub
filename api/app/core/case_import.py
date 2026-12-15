@@ -183,13 +183,10 @@ async def import_cases(
         db.add(case)
         pending_versions.append((case, content))
         if index % 1000 == 0:
-            await db.flush()
+            await _write_batch(db, pending_versions, user)
             if progress:
                 await progress(int(index / len(cases) * 80))
-    await db.flush()  # remaining cases, then all their versions
-    for case, content in pending_versions:
-        add_version(db, case, content, user)
-    await db.flush()
+    await _write_batch(db, pending_versions, user)
 
     await log_activity(
         db, org_id=user.org_id, actor_id=user.id, action="cases.imported", entity_type="test_case",
@@ -197,3 +194,17 @@ async def import_cases(
         diff={"count": len(cases), "file": filename[:200], "suites": created_suites, "sections": created_sections},
     )
     return ImportOutcome(cases=len(cases), suites=created_suites, sections=created_sections)
+
+
+async def _write_batch(db: AsyncSession, pending: list, user: User) -> None:
+    """Insert a batch of new cases, then their first versions, and let the session forget them.
+    Keeping all 50,000 in the session ran the worker (0.5 GB in Azure) out of memory (5D-L)."""
+    await db.flush()
+    versions = [add_version(db, case, content, user) for case, content in pending]
+    await db.flush()
+    for case, _ in pending:
+        db.expunge(case)
+    for version in versions:
+        db.expunge(version)
+    pending.clear()
+

@@ -75,6 +75,9 @@ class Result(Base):
     id: Mapped[uuid.UUID] = uuid_pk()
     org_id: Mapped[uuid.UUID] = _fk("organizations.id", nullable=False)
     run_case_id: Mapped[uuid.UUID] = _fk("run_cases.id", nullable=False)
+    # Copied from the run case's run, so counts per project and date need no join (0016).
+    run_id: Mapped[uuid.UUID] = _fk("test_runs.id", nullable=False)
+    project_id: Mapped[uuid.UUID] = _fk("projects.id", nullable=False)
     status_id: Mapped[uuid.UUID] = _fk("result_statuses.id", nullable=False)
     comment: Mapped[str] = mapped_column(String, nullable=False, default="")
     time_spent_min: Mapped[int | None] = mapped_column(Integer)

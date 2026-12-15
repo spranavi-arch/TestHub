@@ -15,6 +15,7 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.cache import cached, in_tenant
 from app.core.cases import case_key
 from app.core.permissions import Access, require_access
 from app.core.runs import run_key, statuses_by_id
@@ -67,12 +68,12 @@ def _pct(part: int, whole: int) -> int:
 
 
 def failure_rates(rows) -> list[SuiteFailure]:
-    """rows: (suite_id, suite_name, status system_key) per result. Worst suites first."""
+    """rows: (suite_id, suite_name, status system_key, count). Worst suites first."""
     per: dict[uuid.UUID, list] = {}
-    for suite_id, name, key in rows:
+    for suite_id, name, key, n in rows:
         entry = per.setdefault(suite_id, [name, 0, 0])
-        entry[2] += 1
-        entry[1] += key == "failed"
+        entry[2] += n
+        entry[1] += n if key == "failed" else 0
     out = [
         SuiteFailure(suite_id=sid, suite_name=name, failed=failed, total=total, rate=round(100 * failed / total, 1))
         for sid, (name, failed, total) in per.items()
@@ -138,6 +139,15 @@ async def project_dashboard(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> ProjectDashboard:
+    """Kept for up to a minute (app.core.cache): the same for everyone in the same time zone."""
+    key = ("dashboard", access.project.id, days, str(_zone(user)), access.can("requirement.view"))
+    return await cached(
+        key, lambda: _project_dashboard(days, access, user, db),
+        refresh=lambda: in_tenant(user.org_id, user.id, lambda s: _project_dashboard(days, access, user, s)),
+    )
+
+
+async def _project_dashboard(days: int, access: Access, user: User, db: AsyncSession) -> ProjectDashboard:
     pid = access.project.id
     zone = _zone(user)
     today = datetime.now(zone).date()
@@ -147,61 +157,82 @@ async def project_dashboard(
     final = {sid for sid, s in statuses.items() if s.is_final}
     keys = {sid: s.system_key for sid, s in statuses.items()}
 
-    # ---- cases in active runs (current status, assignee, estimate)
-    active = (
-        await db.execute(
-            select(TestRun.id, TestRun.deadline, RunCase.status_id, RunCase.assignee_id, TestCaseVersion.estimate_minutes)
-            .join(RunCase, RunCase.run_id == TestRun.id)
-            .join(TestCaseVersion, TestCaseVersion.id == RunCase.case_version_id)
-            .where(TestRun.project_id == pid, TestRun.deleted_at.is_(None), TestRun.is_locked.is_(False))
-        )
-    ).all()
-    active_runs = set(
+    # ---- cases in active runs (current status, assignee, estimate), counted in the database:
+    # a project can have hundreds of thousands of run cases.
+    active_runs = dict(
         (
-            await db.scalars(
-                select(TestRun.id).where(TestRun.project_id == pid, TestRun.deleted_at.is_(None), TestRun.is_locked.is_(False))
+            await db.execute(
+                select(TestRun.id, TestRun.deadline)
+                .where(TestRun.project_id == pid, TestRun.deleted_at.is_(None), TestRun.is_locked.is_(False))
             )
         ).all()
     )
+    active = (
+        await db.execute(
+            select(
+                RunCase.run_id, RunCase.status_id, RunCase.assignee_id, func.count(),
+                func.coalesce(func.sum(TestCaseVersion.estimate_minutes), 0),
+            )
+            .join(TestRun, TestRun.id == RunCase.run_id)
+            .join(TestCaseVersion, TestCaseVersion.id == RunCase.case_version_id)
+            .where(TestRun.project_id == pid, TestRun.deleted_at.is_(None), TestRun.is_locked.is_(False))
+            .group_by(RunCase.run_id, RunCase.status_id, RunCase.assignee_id)
+        )
+    ).all()
     per_run: dict[uuid.UUID, list] = defaultdict(lambda: [0, 0, None])  # total, done, deadline
     breakdown: dict[uuid.UUID, int] = defaultdict(int)
     work: dict[uuid.UUID | None, dict] = defaultdict(
         lambda: {"assigned": 0, "completed": 0, "results": 0, "estimate": 0, "time": 0}
     )
-    for run_id, deadline, status_id, assignee, estimate in active:
+    for run_id, status_id, assignee, n, estimate in active:
+        done = n if status_id in final else 0
         r = per_run[run_id]
-        r[0] += 1
-        r[1] += status_id in final
-        r[2] = deadline
-        breakdown[status_id] += 1
+        r[0] += n
+        r[1] += done
+        r[2] = active_runs.get(run_id)
+        breakdown[status_id] += n
         w = work[assignee]
-        w["assigned"] += 1
-        w["completed"] += status_id in final
+        w["assigned"] += n
+        w["completed"] += done
         w["estimate"] += estimate or 0
     active_total = sum(r[0] for r in per_run.values())
     active_done = sum(r[1] for r in per_run.values())
     overdue = sum(1 for total, done, deadline in per_run.values() if deadline and deadline < today and done < total)
 
-    # ---- results in the range
+    # ---- results in the range (counted in the database)
     day_col = func.date(func.timezone(str(zone), Result.created_at))
-    results = (
+    in_range = (
+        select()
+        .select_from(Result)
+        .join(TestRun, TestRun.id == Result.run_id)
+        .where(Result.project_id == pid, TestRun.deleted_at.is_(None), Result.created_at >= since_at)
+    )
+    per_day = (
         await db.execute(
-            select(day_col, Result.status_id, Result.created_by, Result.time_spent_min, TestSuite.id, TestSuite.name)
+            in_range.add_columns(
+                day_col, Result.status_id, Result.created_by, func.count(),
+                func.coalesce(func.sum(Result.time_spent_min), 0),
+            ).group_by(day_col, Result.status_id, Result.created_by)
+        )
+    ).all()
+    per_suite = (
+        await db.execute(
+            in_range.add_columns(TestSuite.id, TestSuite.name, Result.status_id, func.count())
             .join(RunCase, RunCase.id == Result.run_case_id)
-            .join(TestRun, TestRun.id == RunCase.run_id)
             .join(TestCase, TestCase.id == RunCase.case_id)
             .join(Section, Section.id == TestCase.section_id)
             .join(TestSuite, TestSuite.id == Section.suite_id)
-            .where(TestRun.project_id == pid, TestRun.deleted_at.is_(None), Result.created_at >= since_at)
+            .group_by(TestSuite.id, TestSuite.name, Result.status_id)
         )
     ).all()
     daily: dict[date, dict[uuid.UUID, int]] = defaultdict(lambda: defaultdict(int))
-    passed = 0
-    for day, status_id, author, minutes, _sid, _sname in results:
-        daily[day][status_id] += 1
-        passed += keys.get(status_id) == "passed"
+    passed = n_results = 0
+    for day, status_id, author, n, minutes in per_day:
+        daily[day][status_id] += n
+        n_results += n
+        passed += n if keys.get(status_id) == "passed" else 0
         if author is not None:
-            work[author]["results"] += 1
+            work[author]["results"] += n
             work[author]["time"] += minutes or 0
 
     cases = await db.scalar(
@@ -234,8 +265,8 @@ async def project_dashboard(
         since=since,
         tiles=ProjectTiles(
             cases=cases or 0, active_runs=len(active_runs), active_total=active_total, active_completed=active_done,
-            percent_complete=_pct(active_done, active_total), results=len(results), passed=passed,
-            percent_passed=_pct(passed, len(results)) if results else None, open_issues=open_issues or 0,
+            percent_complete=_pct(active_done, active_total), results=n_results, passed=passed,
+            percent_passed=_pct(passed, n_results) if n_results else None, open_issues=open_issues or 0,
             overdue_runs=overdue,
         ),
         daily=[
@@ -244,7 +275,7 @@ async def project_dashboard(
         ],
         status_breakdown=counts(breakdown),
         workload=workload,
-        failure_by_suite=failure_rates((sid, sname, keys.get(st)) for _d, st, _a, _m, sid, sname in results),
+        failure_by_suite=failure_rates((sid, sname, keys.get(st), n) for sid, sname, st, n in per_suite),
         repository=await repository_stats(db, access),
     )
 
@@ -256,9 +287,22 @@ async def execution_matrix(
     failing_only: bool = False,
     flaky_only: bool = Query(False, description="Only cases that both passed and failed in the shown runs"),
     access: Access = Depends(require_access("dashboard.view")),
+    user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> ExecutionMatrix:
     """Test cases against the latest runs: each cell is the case's current status in that run."""
+    key = ("matrix", access.project.id, runs, suite_id, failing_only, flaky_only)
+    return await cached(
+        key, lambda: _execution_matrix(runs, suite_id, failing_only, flaky_only, access, db),
+        refresh=lambda: in_tenant(
+            user.org_id, user.id, lambda s: _execution_matrix(runs, suite_id, failing_only, flaky_only, access, s)
+        ),
+    )
+
+
+async def _execution_matrix(
+    runs: int, suite_id: uuid.UUID | None, failing_only: bool, flaky_only: bool, access: Access, db: AsyncSession
+) -> ExecutionMatrix:
     pid, pkey = access.project.id, access.project.key
     recent = list(
         (
@@ -287,24 +331,29 @@ async def execution_matrix(
     )
     if suite_id:
         query = query.where(TestSuite.id == suite_id)
-    rows: dict[uuid.UUID, MatrixRow] = {}
+    # Plain lists while counting: the latest runs can hold tens of thousands of cases, and only
+    # MATRIX_ROWS of them are returned (load test, 5D-L).
+    rows: dict[uuid.UUID, list] = {}  # case id -> [number, title, suite, cells, failures, flaky]
     for run_id, status_id, cid, number, title, suite in (await db.execute(query)).all():
         row = rows.get(cid)
         if row is None:
-            row = rows[cid] = MatrixRow(
-                case_id=cid, key=case_key(pkey, number), title=title, suite_name=suite,
-                cells=[None] * len(recent), failures=0,
-            )
-        row.cells[column[run_id]] = status_id
-        row.failures += status_id in failed
+            row = rows[cid] = [number, title, suite, [None] * len(recent), 0, False]
+        row[3][column[run_id]] = status_id
+        row[4] += status_id in failed
     for row in rows.values():
-        row.flaky = row.failures > 0 and any(c in passed for c in row.cells)
-    found = [r for r in rows.values() if (r.failures or not failing_only) and (r.flaky or not flaky_only)]
-    found.sort(key=lambda r: (-r.failures, int(r.key.rsplit("-", 1)[1])))
+        row[5] = row[4] > 0 and any(c in passed for c in row[3])
+    found = [(cid, r) for cid, r in rows.items() if (r[4] or not failing_only) and (r[5] or not flaky_only)]
+    found.sort(key=lambda x: (-x[1][4], x[1][0]))
     return ExecutionMatrix(
         runs=[MatrixRun(id=r.id, key=run_key(pkey, r.number), name=r.name, created_at=r.created_at) for r in recent],
-        rows=found[:MATRIX_ROWS],
+        rows=[
+            MatrixRow(
+                case_id=cid, key=case_key(pkey, number), title=title, suite_name=suite, cells=cells,
+                failures=failures, flaky=flaky,
+            )
+            for cid, (number, title, suite, cells, failures, flaky) in found[:MATRIX_ROWS]
+        ],
         total_cases=len(found),
         limited=len(found) > MATRIX_ROWS,
-        flaky_cases=sum(1 for r in rows.values() if r.flaky),
+        flaky_cases=sum(1 for r in rows.values() if r[5]),
     )

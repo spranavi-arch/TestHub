@@ -456,7 +456,7 @@ Production is one Azure Container App with two containers built from the same im
 - `web` serves the API, OAuth, MCP, the built web app and the extension zip;
 - `worker` runs the background jobs.
 
-A Container Apps job called `migrate` runs once per release. The app sleeps after 5 idle minutes and runs at most one copy. While a job runs, the worker keeps it awake, and every job has a time limit, so a stuck job can't keep it awake for ever.
+A Container Apps job called `migrate` runs once per release. The app sleeps after 5 idle minutes and runs 1 to 3 copies (more when busy). While a job runs, the worker keeps it awake, and every job has a time limit, so a stuck job can't keep it awake for ever.
 
 [infra/README.md](infra/README.md) has the Azure resources, the costs and the first deployment, step by step. Nothing is created in Azure without the owner's OK.
 

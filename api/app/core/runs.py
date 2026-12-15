@@ -3,7 +3,7 @@
 import uuid
 
 from fastapi import HTTPException, status
-from sqlalchemy import or_, select
+from sqlalchemy import insert, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.permissions import effective_permissions
@@ -80,6 +80,35 @@ async def check_assignee(db: AsyncSession, project_id: uuid.UUID, user_id: uuid.
     perms = await effective_permissions(db, assignee, project_id) if assignee and assignee.is_active else None
     if not perms or "test_run.view" not in perms:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "That person can't be assigned in this project")
+
+
+async def insert_run_cases(db: AsyncSession, rows: list[dict]) -> None:
+    """Add a new run's cases in bulk. Creating them one object at a time took ~4 s for a
+    20,000-case run in the load test (5D-L)."""
+    for i in range(0, len(rows), 5_000):
+        await db.execute(insert(RunCase), rows[i:i + 5_000])
+
+
+async def refresh_statuses_after_results(db: AsyncSession, run_cases: list[RunCase]) -> None:
+    """refresh_status for many run cases that all have results, in one statement (bulk results:
+    one query per case took over a second for 500 cases in the load test)."""
+    if not run_cases:
+        return
+    latest = (
+        select(Result.run_case_id, Result.status_id, Result.created_at)
+        .where(Result.run_case_id.in_([rc.id for rc in run_cases]))
+        .distinct(Result.run_case_id)
+        .order_by(Result.run_case_id, Result.created_at.desc(), Result.id.desc())
+        .subquery()
+    )
+    await db.execute(
+        update(RunCase)
+        .where(RunCase.id == latest.c.run_case_id)
+        .values(status_id=latest.c.status_id, last_result_at=latest.c.created_at)
+        .execution_options(synchronize_session=False)
+    )
+    for rc in run_cases:
+        db.expire(rc, ["status_id", "last_result_at"])
 
 
 async def refresh_status(db: AsyncSession, run_case: RunCase) -> None:

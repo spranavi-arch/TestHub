@@ -1,0 +1,142 @@
+# Load test (5D-L): the production image with Azure's CPU and memory limits, its own capped
+# Postgres and 100k cases / 1M results. Throwaway: nothing here touches the development data.
+# See scripts/loadtest/README.md. In short:
+#
+#   F="-f docker-compose.yml -f docker-compose.loadtest.yml"
+#   docker compose $F --profile loadtest up -d --build lt-web lt-worker lt-proxy
+#   docker compose $F --profile loadtest run --rm lt-seed            # once, ~15 min
+#   docker compose $F --profile loadtest up -d --scale lt-web=3 --scale lt-worker=3 lt-proxy
+#   docker compose $F --profile loadtest down -v                     # remove everything
+#
+# Served on http://localhost:8090 (nginx, round-robin over the web copies, like Container Apps).
+
+x-lt-image: &lt-image
+  image: testhub-prod:local
+  build:
+    context: .
+    dockerfile: Dockerfile.prod
+    args:
+      TESTHUB_URL: http://localhost:8090
+
+x-lt-env: &lt-env
+  ENVIRONMENT: local
+  DB_HOST: lt-db
+  DB_NAME: testhub_loadtest
+  DB_OWNER_USER: testhub
+  DB_OWNER_PASSWORD: testhub
+  DB_SSL: disable
+  APP_DB_ROLE: testhub_app
+  APP_DB_PASSWORD: testhub_app
+  WEB_URL: http://localhost:8090
+  CORS_ORIGINS: '["http://localhost:8090", "http://localhost:5173"]'
+  STORAGE_CONNECTION_STRING: DefaultEndpointsProtocol=http;AccountName=devstoreaccount1;AccountKey=Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==;BlobEndpoint=http://azurite:10000/devstoreaccount1;
+  BLOB_PUBLIC_ENDPOINT: http://localhost:10000/devstoreaccount1
+  STORAGE_CONTAINER: attachments-loadtest
+  SMTP_HOST: mailpit
+  SMTP_PORT: "1025"
+  EMAIL_FROM: TestHub <no-reply@testhub.local>
+  # The fixed orgs are created at start-up; the seed adds the load-test org beside them.
+  ORG_NAME: loadtest-fixed
+  ORG_ADMIN_EMAIL: fixed-admin@loadtest.example.com
+  DEV_ORG_NAME: loadtest-fixed-dev
+  DEV_ORG_ADMIN_EMAIL: fixed-devadmin@loadtest.example.com
+
+services:
+  # Like Azure's B1ms: 1 vCPU, 2 GB, 50 connections (35 left for apps after Azure's reserve).
+  lt-db:
+    profiles: [loadtest]
+    image: postgres:16
+    environment:
+      POSTGRES_USER: testhub
+      POSTGRES_PASSWORD: testhub
+      POSTGRES_DB: testhub_loadtest
+    command: >
+      postgres -c max_connections=50 -c shared_buffers=512MB -c effective_cache_size=1536MB
+      -c work_mem=4MB -c maintenance_work_mem=256MB -c random_page_cost=1.1
+      -c shared_preload_libraries=pg_stat_statements -c pg_stat_statements.track=all
+      -c log_min_duration_statement=500
+    deploy:
+      resources:
+        limits: { cpus: "1", memory: 2g }
+    shm_size: 256m # Docker's default 64 MB is too small for parallel queries; Azure has no such limit
+    volumes: [lt-db:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U testhub -d testhub_loadtest"]
+      interval: 2s
+      retries: 30
+
+  lt-migrate:
+    <<: *lt-image
+    profiles: [loadtest]
+    environment: *lt-env
+    command: ["sh", "-c", "python -m app.admin_cli ensure-db-role && alembic upgrade head"]
+    depends_on:
+      lt-db: { condition: service_healthy }
+
+  # One Container Apps replica's web container: 0.5 CPU, 1 GB, the same pool sizes as app.bicep.
+  lt-web:
+    <<: *lt-image
+    profiles: [loadtest]
+    environment:
+      <<: *lt-env
+      DB_POOL_SIZE: ${LT_WEB_POOL:-2}
+      DB_MAX_OVERFLOW: ${LT_WEB_OVERFLOW:-2}
+      DASHBOARD_CACHE_SECONDS: ${LT_CACHE:-60} # 0 = no cache, to compare
+    deploy:
+      resources:
+        limits: { cpus: "0.5", memory: 1g }
+    depends_on:
+      lt-migrate: { condition: service_completed_successfully }
+      azurite: { condition: service_started }
+      mailpit: { condition: service_started }
+
+  lt-worker:
+    <<: *lt-image
+    profiles: [loadtest]
+    command: ["python", "-m", "app.worker"]
+    environment:
+      <<: *lt-env
+      DB_POOL_SIZE: "1"
+      DB_MAX_OVERFLOW: "0"
+    deploy:
+      resources:
+        limits: { cpus: "0.25", memory: 512m }
+    depends_on:
+      lt-migrate: { condition: service_completed_successfully }
+
+  lt-proxy:
+    profiles: [loadtest]
+    image: nginx:1.27-alpine
+    ports: ["8090:80"]
+    volumes: ["./scripts/loadtest/nginx.conf:/etc/nginx/conf.d/default.conf:ro"]
+    depends_on: [lt-web]
+
+  # The data: run once with `run --rm lt-seed`.
+  lt-seed:
+    <<: *lt-image
+    profiles: [loadtest]
+    environment: *lt-env
+    user: root
+    volumes: ["./scripts/loadtest:/loadtest:ro"]
+    working_dir: /app
+    command: ["sh", "-c", "PYTHONPATH=/app python /loadtest/seed.py"]
+    depends_on:
+      lt-migrate: { condition: service_completed_successfully }
+
+  # Timings and Locust. The wheels folder is downloaded once (see the README).
+  lt-runner:
+    profiles: [loadtest]
+    image: python:3.12-slim
+    working_dir: /loadtest
+    environment:
+      TARGET: http://lt-proxy
+      PIP_DISABLE_PIP_VERSION_CHECK: "1"
+    volumes:
+      - "./scripts/loadtest:/loadtest:ro"
+      - "${LT_WHEELS:-./scripts/loadtest/wheels}:/wheels:ro"
+      - "${LT_OUT:-./scripts/loadtest/out}:/out"
+    entrypoint: ["sh", "-c", "pip install -q --no-index --find-links /wheels locust httpx && exec \"$@\"", "--"]
+    depends_on: [lt-proxy]
+
+volumes:
+  lt-db:

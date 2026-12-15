@@ -27,6 +27,8 @@ from app.core.runs import (
     check_assignee,
     ensure_unlocked,
     refresh_status,
+    insert_run_cases,
+    refresh_statuses_after_results,
     resolve_selection,
     result_status,
     run_key,
@@ -345,14 +347,13 @@ async def create_run(
     await db.flush()
     untested = await untested_status_id(db)
     who = {case_id: per_case.get(case_id, body.assignee_id) for case_id, _ in chosen}
-    db.add_all(
-        RunCase(
+    await insert_run_cases(db, [
+        dict(
             org_id=user.org_id, run_id=run.id, case_id=case_id, case_version_id=version_id,
             assignee_id=who[case_id], status_id=untested, position=i,
         )
         for i, (case_id, version_id) in enumerate(chosen, start=1)
-    )
-    await db.flush()
+    ])
     counts = Counter(p for p in who.values() if p)
     await _log(db, user, access.project.id, "run.created", run, {"cases": len(chosen), "assigned": sum(counts.values())})
     for person, count in counts.items():  # one notification per person, with their own count
@@ -671,9 +672,10 @@ async def auto_issues(db: AsyncSession, user: User, run: TestRun, access: Access
         )
 
 
-def _new_result(user: User, rc: RunCase, body: ResultIn, comment: str, values: dict) -> Result:
+def _new_result(user: User, run: TestRun, rc: RunCase, body: ResultIn, comment: str, values: dict) -> Result:
     return Result(
-        id=uuid.uuid4(), org_id=user.org_id, run_case_id=rc.id, status_id=body.status_id, comment=comment,
+        id=uuid.uuid4(), org_id=user.org_id, run_case_id=rc.id, run_id=run.id, project_id=run.project_id,
+        status_id=body.status_id, comment=comment,
         time_spent_min=body.time_spent_min, custom_values=values, created_by=user.id,
     )
 
@@ -692,7 +694,7 @@ async def add_result(
     _may_record(access, user, [rc])
     chosen = await result_status(db, body.status_id)
     values = await result_values(db, access.project.id, body.custom_values)
-    result = _new_result(user, rc, body, clean_html(body.comment), values)
+    result = _new_result(user, run, rc, body, clean_html(body.comment), values)
     db.add(result)
     await db.flush()
     await auto_issues(db, user, run, access, chosen, [(rc, result)])
@@ -717,13 +719,12 @@ async def bulk_results(
     comment = clean_html(body.comment)
     # Bulk results skip required result fields: one form can't sensibly fill them for every case.
     values = await result_values(db, access.project.id, body.custom_values, check_required=False)
-    made = [(rc, _new_result(user, rc, body, comment, values)) for rc in cases]
+    made = [(rc, _new_result(user, run, rc, body, comment, values)) for rc in cases]
     db.add_all(result for _, result in made)
     await db.flush()
     await auto_issues(db, user, run, access, chosen, made)
     await _result_mentions(db, user, run, access, list(cases), comment)
-    for rc in cases:
-        await refresh_status(db, rc)
+    await refresh_statuses_after_results(db, list(cases))
     run.updated_at = datetime.now(UTC)
     # The ids let a client attach files to each new result (the browser extension, 5C).
     return BulkResultOut(

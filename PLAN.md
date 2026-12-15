@@ -505,7 +505,7 @@ The plan has **six phases** (re-planned 2026-12-04, see below). Each phase ends 
 - **Found by the image check and fixed:** `httpx` (used by the MCP tools) was only a test dependency, and the PDF renderer had no font cache folder.
 
 1. **Shape:** one Container App with two containers from one image: `web` (API, OAuth, MCP, the built web app and the extension zip) and `worker`. A Container Apps Job `migrate` runs `ensure-db-role` and the migrations once per release.
-2. **Scale to zero, at most 1 replica** (decided 2026-12-09): the app sleeps after 5 idle minutes. The first request after that waits for a cold start (about 10–20 s). An optional office-hours warm-up is a parameter, off by default.
+2. **Scale to zero, 1 to 3 replicas** (decided 2026-12-09; corrected 2026-12-14, it is not strictly one): the app sleeps after 5 idle minutes and adds replicas, up to 3, when more than 50 requests are in flight at once. The first request after that waits for a cold start (about 10–20 s). An optional office-hours warm-up is a parameter, off by default.
    - While a job runs, the worker pings the app every 60 s so it doesn't sleep mid-job.
    - **A stuck job can't keep it awake** (the user's concern): each job kind has a time limit (email 2 min, PDF 10, purge 30, import 60). A job at its limit is failed, the pings stop, and the admins get an alert.
    - A heartbeat every 60 s (`jobs.heartbeat_at`, migration 0014) replaces the 1-hour stale rule: a running job with no heartbeat for 5 minutes is marked failed.

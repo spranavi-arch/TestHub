@@ -137,3 +137,40 @@ async def test_run_dashboard_additions_and_section_filter(client, proj, make_cli
         f"{API}/runs/{run['id']}/cases", params={"section_id": [proj["invoices"]["id"], proj["sched"]["id"]]}
     )
     assert r.json()["total"] == 3
+
+
+async def test_dashboards_are_cached_for_a_minute(client, proj, monkeypatch):  # noqa: F811
+    """5D-L: the project dashboard, matrix and overview are kept for dashboard_cache_seconds."""
+    from app.config import settings
+    from app.core import cache
+
+    pid = proj["pid"]
+    s = await statuses(client)
+    run = await make_run(client, pid)
+    rcs = await run_cases(client, run["id"])
+    monkeypatch.setattr(settings, "dashboard_cache_seconds", 60)
+    cache.clear()
+    try:
+        assert (await dashboard(client, pid, days=7))["tiles"]["results"] == 0
+        overview = (await client.get(f"{API}/overview", params={"days": 7})).json()
+        assert overview["projects"][0]["results"] == 0
+        await add_result(client, rcs[0]["id"], s["passed"]["id"])
+        # Still the kept answers...
+        assert (await dashboard(client, pid, days=7))["tiles"]["results"] == 0
+        assert (await client.get(f"{API}/overview", params={"days": 7})).json()["projects"][0]["results"] == 0
+        # ...but another period is its own answer.
+        assert (await dashboard(client, pid, days=30))["tiles"]["results"] == 1
+        # Past the minute, the old answer is still served at once while a new one is worked out.
+        cache.age_all(61)
+        assert (await dashboard(client, pid, days=7))["tiles"]["results"] == 0
+        assert (await client.get(f"{API}/overview", params={"days": 7})).json()["projects"][0]["results"] == 0
+        await cache.wait_for_refreshes()
+        assert (await dashboard(client, pid, days=7))["tiles"]["results"] == 1
+        assert (await client.get(f"{API}/overview", params={"days": 7})).json()["projects"][0]["results"] == 1
+        # Much older answers (the app slept) are worked out again before answering.
+        await add_result(client, rcs[1]["id"], s["failed"]["id"])
+        cache.age_all(cache.STALE_LIMIT + 1)
+        assert (await dashboard(client, pid, days=7))["tiles"]["results"] == 2
+    finally:
+        await cache.wait_for_refreshes()
+        cache.clear()

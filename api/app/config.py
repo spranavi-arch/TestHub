@@ -50,6 +50,8 @@ class Settings(BaseSettings):
     session_ttl_seconds: int = 14 * 24 * 3600
     # Personal API tokens (Phase 3A): requests per minute per token.
     token_rate_limit_per_minute: int = 600
+    # Project dashboard, matrix and overview answers are kept this long (app.core.cache, 5D-L).
+    dashboard_cache_seconds: int = 60
 
     storage_connection_string: str = AZURITE_CONNECTION_STRING
     storage_container: str = "attachments"
